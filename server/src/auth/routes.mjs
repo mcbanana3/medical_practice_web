@@ -577,7 +577,7 @@ export function patientRouter({
        JOIN locations l ON l.id=r.location_id
        JOIN providers p ON p.id=r.provider_id
        JOIN appointment_types t ON t.id=r.type_id
-       WHERE o.patient_id=? AND r.status IN ('pending','approved')
+       WHERE o.patient_id=? AND r.status IN ('pending','approved','manual_review')
          AND r.ends_at>=UTC_TIMESTAMP(3)
        ORDER BY r.starts_at LIMIT 6`,
       [request.patient.id]
@@ -823,7 +823,8 @@ export function patientRouter({
 
       const created = await createRequest(
         { ...selection, email: profile.email },
-        privateSubmissionKey(patient.id, key)
+        privateSubmissionKey(patient.id, key),
+        {patientId:patient.id}
       );
 
       const [owner] = await query(

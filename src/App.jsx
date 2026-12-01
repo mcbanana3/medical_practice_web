@@ -79,9 +79,10 @@ function PageEffects() {
 const publicPage = (element) => <Layout>{element}</Layout>;
 
 export default function App() {
+  const {pathname}=useLocation();
   return (
     <AuthProvider>
-      <div data-app="">
+      <div data-app="" data-app-path={pathname}>
         <PageEffects />
         <Routes>
           <Route path="/" element={publicPage(<Home />)} />

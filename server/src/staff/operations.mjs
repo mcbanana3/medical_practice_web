@@ -1,3 +1,5 @@
+import {restrictionMatch} from "../patient-restrictions.mjs";
+import { bookingSettings } from "../booking-settings.mjs";
 import { emailContent, emailTime } from "../email-content.mjs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { DateTime } from "luxon";
@@ -173,7 +175,7 @@ export function mountOperations({ add, need, scoped, scopeSQL }) {
     const scope = scopeSQL(ctx, "read", "b");
     const types = await query(
       `SELECT b.location_id AS locationId,b.provider_id AS providerId,
-         t.id,t.name,t.duration_minutes AS durationMinutes
+         t.id,t.name,(SELECT appointment_minutes FROM practice_booking_settings WHERE id=1) AS durationMinutes
        FROM booking_options b
        JOIN appointment_types t ON t.id=b.type_id
        WHERE (${scope.sql}) ORDER BY t.name`,
@@ -185,7 +187,7 @@ export function mountOperations({ add, need, scoped, scopeSQL }) {
     return {
       pairs, types, clinicTimeZone: config.zone,
       minDate: now.toISODate(),
-      maxDate: now.plus({ days: config.horizonDays }).toISODate()
+      maxDate: now.plus({ days: (await bookingSettings(c)).horizonDays }).toISODate()
     };
   });
 
@@ -201,7 +203,7 @@ export function mountOperations({ add, need, scoped, scopeSQL }) {
     }).strict().parse(req.query);
 
     const scope = scopeSQL(ctx, "read");
-    const clauses = [`(${scope.sql})`];
+    const clauses = [`(${scope.sql})`,"r.status<>'manual_review'"];
     const params = [...scope.params];
     if (q.from || q.to) {
       const from = DateTime.fromISO(q.from || "", { zone: config.zone }).startOf("day");
@@ -561,6 +563,8 @@ export function mountOperations({ add, need, scoped, scopeSQL }) {
       future(row, await databaseNow(c));
       const patientId = await owner(c, row.id);
       const contact = decrypt(row.contact_enc);
+      const adminOverride=ctx.grants.some(g=>g.role==="administrator");
+      if(!adminOverride && await restrictionMatch(c,{...contact,patientId}))fail("ADMIN_REVIEW_REQUIRED","An administrator must review this rescheduling request.",403);
 
       // All changes share the existing ALS transaction.
       // Failure below restores the original and all related reservations.
@@ -570,7 +574,7 @@ export function mountOperations({ add, need, scoped, scopeSQL }) {
         locationId: row.location_id, providerId: row.provider_id,
         typeId: row.type_id, startsAt: iso(proposal.starts_at),
         name: contact.name, email: contact.email, phone: contact.phone || "", reason: contact.reason || ""
-      }, randomUUID());
+      }, randomUUID(), {patientId,allowRestricted:adminOverride});
 
       replacement = created.receipt.reference;
       const fresh = await scoped(replacement, ctx, c, "decide", true);

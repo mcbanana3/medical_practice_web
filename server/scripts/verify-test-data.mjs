@@ -47,7 +47,7 @@ try{
    return {status:response.status,data:await response.json()};
   };
   const boot=await call("/auth/bootstrap");
-  const login=await call("/auth/login",{email:account.email,password:m.testPassword,loginToken:boot.data.loginToken});
+  const login=await call("/auth/login",{email:account.email,password:m.testPassword,portal:account.role==="administrator"?"admin":"staff",loginToken:boot.data.loginToken});
   assert.equal(login.status,account.enabled?200:401);
   if(account.enabled){
    const session=await call("/auth/session");assert.equal(session.status,200);assert.ok(session.data.grants.some(g=>g.role===account.role));

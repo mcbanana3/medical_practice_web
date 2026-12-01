@@ -1,3 +1,5 @@
+import {mountRestrictions} from "./restrictions.mjs";
+import { mountBookingCalendar } from "./booking-calendar.mjs";
 import { mountReviewModeration } from "../reviews.mjs";
 import express from "express";
 import cors from "cors";
@@ -174,6 +176,8 @@ export function createStaffRouter() {
 
   mountAuth(router);
   mountAdmin({ add, need, scopeSQL });
+  mountRestrictions({add,need});
+  mountBookingCalendar({add,need});
   mountOperations({ add, need, scoped, scopeSQL });
   mountLocalAccounts({ add, need, scopeSQL });
   mountReviewModeration({ add, need, scopeSQL });

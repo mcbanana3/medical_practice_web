@@ -1,7 +1,8 @@
-import { useState } from "react";
+import ActionDialog from "../components/ActionDialog.jsx";
+import { useRef, useState } from "react";
 import { post, params } from "./client.js";
 import {
-  useStaff, useResource, Resource, Confirm, dateTime
+  useResource, Resource, Problem, dateTime
 } from "./ui.jsx";
 
 const confirmations = [
@@ -12,24 +13,15 @@ const confirmations = [
 ];
 
 export default function ReviewModeration() {
-  const { pairsFor } = useStaff();
-  const pairs = pairsFor("reviews_moderate");
   const [status, setStatus] = useState("pending");
-  const [pair, setPair] = useState("");
+  const [rating,setRating]=useState("");
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState("");
-  const selected = pairs.find(item =>
-    `${item.locationId}:${item.providerId}` === pair
-  );
-  const state = useResource("/reviews?" + params({
-    status, offset,
-    locationId: selected?.locationId,
-    providerId: selected?.providerId
-  }));
+  const state = useResource("/reviews?" + params({status,offset,rating:rating||undefined}));
 
   return (
-    <section>
-      <p className="staff-eyebrow">Public feedback</p>
+    <section className="staff-reviews-page">
+      <header className="staff-reviews-intro"><p className="staff-eyebrow">Public feedback</p>
       <h1>Review moderation</h1>
       <p>
         Submission is not publication. Approve only content suitable for public display.
@@ -40,7 +32,8 @@ export default function ReviewModeration() {
         These human checks do not establish legal or privacy compliance.
       </p>
 
-      <div className="staff-grid">
+      </header>
+      <div className="staff-grid staff-reviews-filters">
         <label>
           Status
           <select value={status} onChange={event => {
@@ -51,28 +44,15 @@ export default function ReviewModeration() {
             ))}
           </select>
         </label>
-        <label>
-          Location / provider
-          <select value={pair} onChange={event => {
-            setPair(event.target.value); setOffset(0); setMessage("");
-          }}>
-            <option value="">All permitted pairs</option>
-            {pairs.map(item => (
-              <option key={`${item.locationId}:${item.providerId}`}
-                value={`${item.locationId}:${item.providerId}`}>
-                {item.location} / {item.provider}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={state.reload}>Refresh queue</button>
+        <label>Star rating<select value={rating} onChange={event=>{setRating(event.target.value);setOffset(0);setMessage("");}}><option value="">All ratings</option>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} {value===1?"star":"stars"}</option>)}</select></label>
       </div>
-      <p role="status">{message}</p>
+      <p className="staff-reviews-message" role="status">{message}</p>
 
       <Resource state={state}>{data => (
         <>
           {!data.items.length && <div className="staff-empty">No matching reviews.</div>}
-          {data.items.map(review => (
+          <div className="staff-reviews-list-heading"><h2>{status==='pending'?'Awaiting your review':status==='approved'?'Published reviews':status==='rejected'?'Rejected reviews':'Withdrawn reviews'}</h2><span>{data.items.length} on this page{rating?` · ${rating}-star reviews`:""}</span></div>
+          <div className="staff-reviews-grid">{data.items.map(review => (
             <ReviewItem key={`${review.id}:${review.version}`}
               review={review} zone={data.clinicTimeZone}
               reload={state.reload}
@@ -80,8 +60,8 @@ export default function ReviewModeration() {
                 setMessage(text);
                 state.reload();
               }} />
-          ))}
-          <div className="staff-actions">
+          ))}</div>
+          <div className="staff-actions staff-reviews-pagination">
             <button disabled={offset === 0}
               onClick={() => setOffset(value => Math.max(0, value - 50))}>
               Previous page
@@ -105,91 +85,40 @@ function ReviewItem({ review, zone, reload, saved }) {
   const [reason, setReason] = useState("");
   const [action, setAction] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error,setError]=useState(null);
+  const sending=useRef(false);
+  const open=value=>{setChecks(Object.fromEntries(confirmations.map(([name])=>[name,false])));setReason("");setError(null);setAction(value);};
   const checked = confirmations.every(([name]) => checks[name]);
   const pending = review.status === "pending";
 
   return (
-    <article className="staff-panel workspace-review-card">
-      <div className="workspace-review-heading"><div><p className="staff-eyebrow">{review.status}</p><h2>{review.displayName}</h2></div><p className="staff-help">Submitted {dateTime(review.createdAt, zone)}</p></div>
+    <article className={"staff-panel workspace-review-card staff-review--"+review.status}>
+      <div className="workspace-review-heading"><div className="staff-review-author"><span className="staff-review-avatar" aria-hidden="true">{review.displayName.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join("")}</span><div><h2>{review.displayName}</h2><time dateTime={review.createdAt}>{dateTime(review.createdAt,zone)}</time></div></div><span className={"staff-review-status staff-review-status--"+review.status}>{review.status==="pending"?"Pending review":review.status==="approved"?"Published":review.status==="rejected"?"Rejected":"Withdrawn"}</span></div>
       {review.rating == null ? <p className="staff-help">No rating submitted</p> : <div className="workspace-review-rating"><span role="img" aria-label={review.rating+" out of 5 stars"}>{Array.from({length:5},(_,index)=><span key={index} aria-hidden="true" className={index<review.rating?"is-filled":""}>★</span>)}</span><strong>{review.rating}/5</strong></div>}
       <blockquote className="staff-pre">{review.text}</blockquote>
-      <p>Recorded publication consent: {review.publicationConsent ? "Yes" : "No"}</p>
+      <p className="staff-review-consent">{review.publicationConsent?"Publication consent recorded":"Publication consent not recorded"}</p>
       {review.internalReason && (
-        <p className="staff-pre">Private moderation note: {review.internalReason}</p>
+        <p className="staff-pre staff-review-note">Private moderation note: {review.internalReason}</p>
       )}
 
-      {pending && (
-        <fieldset disabled={busy}>
-          <legend>Checks required before publication</legend>
-          {confirmations.map(([name, label]) => (
-            <label className="staff-check" key={name}>
-              <input type="checkbox" checked={checks[name]}
-                onChange={event => setChecks(current => ({
-                  ...current, [name]: event.target.checked
-                }))} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {(pending||review.status==="approved")&&<div className="staff-actions">
+        {pending&&<><button disabled={busy||!review.publicationConsent} onClick={()=>open("approve")}>Approve and publish</button><button className="staff-button--danger" disabled={busy} onClick={()=>open("reject")}>Reject</button></>}
+        {review.status==="approved"&&<button className="staff-button--danger" disabled={busy} onClick={()=>open("hide")}>Hide from public site</button>}
+      </div>}
 
-      {(pending || review.status === "approved") && (
-        <>
-          <label>
-            Reason for rejection or hiding — private
-            <textarea maxLength={500} rows={3} value={reason}
-              onChange={event => setReason(event.target.value)} disabled={busy} />
-          </label>
-          <div className="staff-actions">
-            {pending && (
-              <>
-                <button disabled={busy || !checked || !review.publicationConsent}
-                  onClick={() => setAction("approve")}>
-                  Approve and publish
-                </button>
-                <button className="staff-button--danger" disabled={busy || reason.trim().length < 3}
-                  onClick={() => setAction("reject")}>
-                  Reject
-                </button>
-              </>
-            )}
-            {review.status === "approved" && (
-              <button className="staff-button--danger" disabled={busy || reason.trim().length < 3}
-                onClick={() => setAction("hide")}>
-                Hide from public site
-              </button>
-            )}
-          </div>
-        </>
-      )}
+      {action&&<ActionDialog className="review-moderation-dialog" title={action==="approve"?"Approve and publish this review":action==="hide"?"Hide this review":"Reject this review"} onClose={()=>setAction("")} busy={busy}>
+        <div className="moderation-review-summary"><strong>{review.displayName}</strong><p>{review.rating==null?"No rating":`${review.rating} out of 5 stars`} · {dateTime(review.createdAt,zone)}</p><blockquote>{review.text}</blockquote></div>
+        <form onSubmit={async event=>{
+          event.preventDefault();if(sending.current||action==="approve"&&!checked||action!=="approve"&&reason.trim().length<3)return;
+          sending.current=true;setBusy(true);setError(null);
+          try{const result=await post(`/reviews/${review.id}/action`,{action,expectedVersion:review.version,...(action==="approve"?checks:{reason:reason.trim()})});setAction("");saved(result.message);}
+          catch(failure){setError(failure);}finally{sending.current=false;setBusy(false);}
+        }}><fieldset disabled={busy}>
+          {action==="approve"?<><legend>Checks required before publication</legend><p>Approval publishes the submitted name, review, and rating. Complete all four checks.</p>{confirmations.map(([name,label])=><label className="staff-check" key={name}><input type="checkbox" required checked={checks[name]} onChange={event=>setChecks(current=>({...current,[name]:event.target.checked}))}/><span>{label}</span></label>)}</>:<><legend>Private moderation reason</legend><p>{action==="hide"?"This review will be removed from the public site.":"This review will not be published."} The reason stays private.</p><label>Reason for {action==="hide"?"hiding":"rejection"}<textarea required minLength={3} maxLength={500} rows={4} value={reason} onChange={event=>setReason(event.target.value)}/></label></>}
+          <Problem error={error} reload={reload}/><div className="staff-actions"><button type="button" disabled={busy} onClick={()=>setAction("")}>Cancel</button><button type="submit" className={action==="approve"?"moderation-publish-button":"staff-button--danger"} disabled={busy||(action==="approve"?!checked:reason.trim().length<3)}>{busy?"Saving…":action==="approve"?"Approve and publish":action==="hide"?"Confirm hide":"Confirm rejection"}</button></div>
+        </fieldset></form>
+      </ActionDialog>}
 
-      {action && (
-        <Confirm
-          title={action === "approve" ? "Approve and publish this review"
-            : action === "hide" ? "Hide this review" : "Reject this review"}
-          acknowledgement="I reviewed this exact submission and the publication impact."
-          onCancel={() => setAction("")}
-          reload={reload}
-          onConfirm={async () => {
-            setBusy(true);
-            try {
-              const result = await post(`/reviews/${review.id}/action`, {
-                action, expectedVersion: review.version,
-                ...(action === "approve" ? checks : { reason: reason.trim() })
-              });
-              saved(result.message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <p>
-            {action === "approve"
-              ? "Approval makes the submitted name, unchanged review, and optional rating public immediately."
-              : "This review will not be returned by the public reviews API."}
-          </p>
-        </Confirm>
-      )}
     </article>
   );
 }

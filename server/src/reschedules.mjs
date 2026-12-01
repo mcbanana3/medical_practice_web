@@ -80,7 +80,7 @@ async function closeReservation(
   await enqueueNotifications(
     connection,
     row.id,
-    status,
+    row.status === "manual_review" && status === "cancelled" ? "manual_review_cancelled" : status,
     decrypt(row.contact_enc).email
   );
 }

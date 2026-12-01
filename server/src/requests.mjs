@@ -1,3 +1,4 @@
+import { restrictionMatch } from "./patient-restrictions.mjs";
 import { DateTime } from "luxon";
 import { config } from "./config.mjs";
 
@@ -47,7 +48,7 @@ function replay(row, payloadHash) {
   };
 }
 
-export async function createRequest(input, key) {
+export async function createRequest(input, key, identity = {}) {
   const payloadHash = digest(JSON.stringify(input));
 
   const [existing] = await query(
@@ -160,11 +161,13 @@ export async function createRequest(input, key) {
         );
       }
 
+      const restricted=identity.allowRestricted?null:await restrictionMatch(connection,{email:input.email,phone:input.phone,patientId:identity.patientId});
+      const initialStatus=restricted?"manual_review":"pending";
       const reference = newId();
 
       const receipt = {
         reference,
-        submissionStatus: "pending",
+        submissionStatus: initialStatus,
         clinicTimeZone: config.zone,
         reservationExpiresAt: null,
         supportContact: config.support
@@ -190,7 +193,7 @@ export async function createRequest(input, key) {
           )
          VALUES (
            ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           'pending',
+           ?,
            NULL,
            1,
            ?,
@@ -211,6 +214,7 @@ export async function createRequest(input, key) {
             phone: input.phone || "",
             reason: input.reason || ""
           }),
+          initialStatus,
           JSON.stringify(receipt)
         ],
         connection
@@ -222,9 +226,9 @@ export async function createRequest(input, key) {
         "guest",
         "request.created",
         {
-          status: "pending",
+          status: initialStatus,
           version: 1,
-          reservationPolicy: "until_staff_decision"
+          reservationPolicy: restricted?"no_reservation_manual_review":"until_staff_decision"
         }
       );
 
@@ -233,7 +237,7 @@ export async function createRequest(input, key) {
       await enqueueNotifications(
         connection,
         reference,
-        "requested",
+        restricted?"manual_review_requested":"requested",
         input.email
       );
 

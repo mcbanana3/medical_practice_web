@@ -74,7 +74,7 @@ const searchContent = {
  "/insurance-fees":["Insurance & Visit Cost Questions | Odessa Internal Medicine","Prepare insurance and visit-cost questions for Dr. Harika Thummala’s office. Call to confirm plan participation, payment information, and appointment needs."],
  "/contact":["Office Hours & Directions | Dr. Harika Thummala, Odessa","Find Dr. Harika Thummala at 420 E 6th St, Suite 205, Odessa, TX 79761. View office hours and directions, or call (432) 337-0555 for appointment help."],
  "/reviews":["Practice Reviews | Dr. Harika Thummala, Odessa TX","Read published feedback about Dr. Harika Thummala’s Odessa practice or share your experience. Reviews are moderated before appearing on this website."],
- "/request-an-appointment":["Request an Appointment | Dr. Harika Thummala, Odessa","Request a 30-minute appointment with Dr. Harika Thummala in Odessa, Texas. Choose an available time and provide contact details. Staff approval is required."],
+ "/request-an-appointment":["Request an Appointment | Dr. Harika Thummala, Odessa","Request an appointment with Dr. Harika Thummala in Odessa, Texas. Choose an available time and provide contact details. Staff approval is required."],
  "/emergency":["Emergency & Office Contact Information | Odessa Practice","Call 911 for a medical emergency. Find non-emergency office contact information for Dr. Harika Thummala’s Internal Medicine practice in Odessa, Texas."]
 };
 

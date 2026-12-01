@@ -226,7 +226,7 @@ export async function issueToken(c, user, purpose, targetEmail = null) {
       : purpose === "email" ? "Verify your staff email" : "Reset your staff password",
     text: [
       "Use this single-use staff account link:",
-      `${config.origin}/staff/${path}#token=${raw}`,
+      `${config.origin}/${(await query("SELECT subject FROM staff_grants WHERE subject=? AND role='administrator' LIMIT 1",[user.subject],c)).length ? "admin" : "staff"}/${path}#token=${raw}`,
       `This link expires in ${minutes} minutes.`,
       "If you did not request this, do not use the link."
     ].join("\n\n")
@@ -364,7 +364,7 @@ export function mountAuth(router) {
   };
 
   publicPost("/auth/login", z.object({
-    email: emailSchema, password: z.string().max(1024)
+    email: emailSchema, password: z.string().max(1024), portal:z.enum(["staff","admin"]).default("staff")
   }), 10, async (req, res, body) => {
     const candidate = await emailUser(body.email);
     const valid = await kdf(() => verifyPassword(body.password, candidate?.password_hash));
@@ -379,6 +379,8 @@ export function mountAuth(router) {
           user.auth_version !== candidate.auth_version) {
         fail("LOGIN_FAILED", "Email or password could not be verified.", 401);
       }
+      const [assignedAdmin]=await query("SELECT subject FROM staff_grants WHERE subject=? AND role='administrator' LIMIT 1",[user.subject],c);
+      if (body.portal === "admin" && !assignedAdmin) fail("LOGIN_FAILED","Email or password could not be verified for this portal.",401);
       const now = await databaseDate(c);
       const old = cookie(req, sessionCookie);
       if (old) await query(

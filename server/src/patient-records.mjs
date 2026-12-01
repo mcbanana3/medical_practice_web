@@ -1,3 +1,4 @@
+import {restrictionMatch} from "./patient-restrictions.mjs";
 import { queueAccountMail } from "./auth/mail.mjs";
 import express from "express";
 import { DateTime } from "luxon";
@@ -108,7 +109,7 @@ async function owned(
   return row;
 }
 
-function assertChangeable(row, version, now) {
+function assertChangeable(row, version, now, allowManual=false) {
   if (row.version !== version) {
     throw new SafeError(
       409,
@@ -118,7 +119,7 @@ function assertChangeable(row, version, now) {
   }
 
   if (
-    !["pending", "approved"].includes(row.status) ||
+    !(allowManual?["pending","approved","manual_review"]:["pending","approved"]).includes(row.status) ||
     row.starts_at.getTime() <= now.toMillis()
   ) {
     throw new SafeError(
@@ -299,6 +300,7 @@ export function mountPatientRecords(router) {
     const active = ["pending", "approved"].includes(row.status);
     const future = row.starts_at.getTime() > now.toMillis();
     const contact = decrypt(row.contact_enc);
+    const restricted=await restrictionMatch(pool,{...contact,patientId:request.patient.id});
 
     response.json({
       reference: row.id,
@@ -330,10 +332,10 @@ export function mountPatientRecords(router) {
         [row.id]
       )).map(note=>({text:decrypt(note.note_enc).text,createdAt:note.createdAt.toISOString()})),
 
-      canCancel: active && future,
+      canCancel: (active || row.status === "manual_review") && future,
 
       canReschedule:
-        active &&
+        !restricted && active &&
         future &&
         !relation.pendingReplacementReference &&
         !(
@@ -374,7 +376,7 @@ export function mountPatientRecords(router) {
 
         const now = await databaseNow(connection);
 
-        assertChangeable(row, input.expectedVersion, now);
+        assertChangeable(row, input.expectedVersion, now, true);
 
         await cancelWithRelated(
           connection,
@@ -471,6 +473,7 @@ export function mountPatientRecords(router) {
         }
 
         const now = await databaseNow(connection);
+        if(await restrictionMatch(connection,{...decrypt(row.contact_enc),patientId:request.patient.id}))throw new SafeError(409,"MANUAL_REVIEW_REQUIRED","Please contact the practice to arrange a replacement time. Your existing appointment has not changed.");
         assertChangeable(row, input.expectedVersion, now);
 
         const relation = await getRescheduleContext(

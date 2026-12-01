@@ -1,8 +1,11 @@
+import BlacklistForm from "./BlacklistForm.jsx";
+import PatientStatusSummary from "./PatientStatusSummary.jsx";
+import ActionDialog from "../components/ActionDialog.jsx";
+import { post } from "./client.js";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useStaff, useResource, Resource, Value, AppointmentTable } from "./ui.jsx";
+import { useStaff, useResource, Resource, Value, AppointmentTable, Confirm } from "./ui.jsx";
 import { WorkspaceIcon } from "./WorkspaceShell.jsx";
-import { practice } from "../content.js";
 
 export function DashboardWelcome({session,basePath,onRefresh}) {
   return <div className="workspace-welcome"><div>
@@ -42,29 +45,67 @@ export function Dashboard() {
     <DashboardWelcome session={session} basePath={basePath} onRefresh={()=>{state.reload();pending.reload();}}/>
     <Resource state={state}>{data=><DashboardMetrics data={data} basePath={basePath}/>}</Resource>
     <Resource state={pending}>{data=><PendingRequests data={data} basePath={basePath}/>}</Resource>
-    <div className="staff-dashboard-actions"><Link to={basePath+"/appointments"}>Manage appointment requests →</Link><Link to={basePath+"/reviews"}>Review patient feedback →</Link>{can("access") && <Link to={basePath+"/access"}>Manage team access →</Link>}</div>
+    <div className="staff-dashboard-actions"><Link to={basePath+"/appointments"}>Manage appointment requests →</Link><Link to={basePath+"/reviews"}>Review patient feedback →</Link>{can("access") && <Link to="/admin">Open administration →</Link>}</div>
   </section>;
 }
 
-export function PatientDirectory() {
+export function AdminDashboard() {
+ const {basePath,session}=useStaff();
+ const access=useResource("/access");
+ const settings=useResource("/practice");
+ return <section className="workspace-dashboard admin-dashboard"><div className="workspace-welcome"><div><p className="staff-eyebrow">Doctor & administrator</p><h1>Practice administration</h1><p className="staff-dashboard-copy">Welcome, {session.name}. Manage team access, practice settings, and account activity here. Appointments, patients, and reviews are in your staff workspace.</p></div><Link className="workspace-refresh" to="/staff">Open staff workspace →</Link></div>
+ <Resource state={settings}>{data=><BookingSettingsPanel key={data.version} data={data} reload={settings.reload}/>}</Resource>
+ <div className="admin-management-grid">{[["/blacklist","Patient blacklist","Review listed contacts and requests without reserving slots.","access"],["/access","Team & admin access","Invite staff and manage the two administrator positions.","access"],["/availability","Booking calendar","Release days and uncheck unavailable appointment times.","calendar"],["/audit","Practice activity","Review account and appointment activity.","audit"]].map(([route,title,text,icon])=><Link key={route} to={basePath+route}><WorkspaceIcon name={icon}/><h2>{title}</h2><p>{text}</p><span>Open management →</span></Link>)}</div>
+ <Resource state={access}>{data=><section className="staff-panel admin-capacity"><h2>Administrator accounts</h2><strong>{data.adminCount} of {data.adminLimit} positions assigned</strong><p>The doctor is an administrator. {data.adminSlotsAvailable ? "You can invite one additional administrator from Team access." : "Both administrator positions are assigned."} Staff accounts retain limited access.</p><Link to={basePath+"/access"}>Manage team access →</Link></section>}</Resource></section>;
+}
+
+export function PatientDirectory({onBlacklist,compact=false,onProfileChanged,onBlacklisted,status,initialPatientReference,detailsOnly=false,onDetailsClose}) {
   const {basePath} = useStaff();
-  const initial = new URLSearchParams(useLocation().search).get("q") || "";
+  const initial = initialPatientReference || new URLSearchParams(useLocation().search).get("q") || "";
   const [draft,setDraft] = useState(initial);
   const [q,setQ] = useState(initial);
   const [offset,setOffset] = useState(0);
-  const [selected,setSelected] = useState("");
-  const state = useResource("/directory?"+new URLSearchParams({q,offset}));
+  const [selected,setSelected] = useState(initialPatientReference||"");
+  const [blacklisting,setBlacklisting]=useState(false),[blacklistBusy,setBlacklistBusy]=useState(false);
+  const [approvalTarget,setApprovalTarget]=useState(null),[profileMessage,setProfileMessage]=useState("");
+  const state = useResource("/directory?"+new URLSearchParams({q,offset,...(status?{status}:{})}));
   const record = useResource(selected ? "/patients/"+selected : null);
   const medical = useResource(selected ? "/patients/"+selected+"/medical" : null);
-  return <section><p className="staff-eyebrow">Doctor / administrator</p><h1>Patient directory</h1><p>Registered patient profiles, contact information, and appointment history.</p>
+  const selectedPatient=state.data?.items.find(item=>item.reference===selected);
+  const counts=useResource(!compact&&!detailsOnly?"/patients/profile-counts":null);
+  return <section className="patient-directory-section">{!detailsOnly&&<><p className="staff-eyebrow">Doctor / administrator</p>{compact?<h2>{status==="approved"?"Approved patients":status==="unapproved"?"Unapproved patients":"Find a patient"}</h2>:<h1>Patient directory</h1>}<p>Registered patient profiles, contact information, and appointment history.</p>{!compact&&<PatientStatusSummary state={counts}/>}<p role="status">{profileMessage}</p>
     <form className="staff-actions" onSubmit={e=>{e.preventDefault();setQ(draft.trim());setOffset(0);setSelected("");state.reload();}}><label>Search name, email, or reference<input value={draft} onChange={e=>setDraft(e.target.value)} maxLength={254}/></label><button>Search patients</button></form>
-    <Resource state={state}>{data=><><div className="staff-directory">{data.items.map(item=><article className="staff-panel" key={item.reference}><h2>{item.displayName || "Patient account"}</h2><p>{item.email}</p><p className="staff-help">{item.disabled?"Disabled":item.verified?"Email verified":"Awaiting email verification"}</p>{item.verified && !item.disabled && <button onClick={()=>setSelected(item.reference)}>View patient details</button>}</article>)}</div>{!data.items.length && <p className="staff-empty">No matching patient accounts.</p>}{data.truncated && <p>Directory search is limited to the latest 10,000 accounts.</p>}<div className="staff-actions"><button disabled={!offset} onClick={()=>setOffset(x=>Math.max(0,x-50))}>Previous</button><span>Page {offset/50+1}</span><button disabled={data.nextOffset===null} onClick={()=>setOffset(data.nextOffset)}>Next</button></div></>}</Resource>
-    {selected && <div className="staff-patient-detail"><button onClick={()=>setSelected("")}>Close patient details</button><Resource state={record}>{data=><section className="staff-panel"><h2>{data.patient.displayName || "Patient details"}</h2><Value value={data.patient.profile}/><h3>Appointment history</h3><AppointmentTable items={data.appointments} zone={data.clinicTimeZone}/></section>}</Resource><Resource state={medical}>{data=><section className="staff-panel"><h2>Patient-reported medical information</h2><Value value={data.details}/></section>}</Resource></div>}
+    <Resource state={state}>{data=><><div className="staff-directory">{data.items.map(item=><article className={"staff-panel patient-summary patient-summary--"+item.profileStatus} key={item.reference}><header className="patient-card-heading"><h2>{item.displayName || "Patient account"}</h2><span className={"profile-state profile-state--"+item.profileStatus}>{item.profileStatus==="blacklisted"?"Blacklisted":item.profileStatus==="approved"?"Approved":"Unapproved"}</span></header><p className="patient-card-contact">{item.email}</p><div className="staff-directory-actions">{item.verified && !item.disabled && <button className="patient-details-button" onClick={()=>setSelected(item.reference)}>View patient details</button>}{onBlacklist&&item.profileStatus!=="blacklisted"&&<>{item.approvalStatus==="unapproved"&&<button type="button" onClick={()=>setApprovalTarget(item)}>Approve profile</button>}{item.approvalStatus==="approved"&&<button className="staff-button--danger" onClick={()=>onBlacklist(item)}>Blacklist patient</button>}</>}{onBlacklist&&item.profileStatus==="blacklisted"&&<p className="staff-help">Manage this restriction in the Blacklist tab.</p>}</div></article>)}</div>{!data.items.length && <p className="staff-empty">No matching patient accounts.</p>}{data.truncated && <p>Directory search is limited to the latest 10,000 accounts.</p>}<div className="staff-actions"><button disabled={!offset} onClick={()=>setOffset(x=>Math.max(0,x-50))}>Previous</button><span>Page {offset/50+1}</span><button disabled={data.nextOffset===null} onClick={()=>setOffset(data.nextOffset)}>Next</button></div></>}</Resource>
+    {approvalTarget&&<Confirm title="Approve this patient profile?" onCancel={()=>setApprovalTarget(null)} reload={state.reload} onConfirm={async()=>{const result=await post("/patients/"+approvalTarget.reference+"/approval",{approvalStatus:"approved",expectedVersion:approvalTarget.profileVersion});setProfileMessage(result.message);state.reload();onProfileChanged?.();}}><p>{approvalTarget.displayName || "Patient account"}. Both approved and unapproved profiles use normal booking. Email verification and blacklist restrictions are managed separately.</p></Confirm>}
+    </>}
+    {selected && <ActionDialog className="patient-details-dialog" title={blacklisting?"Blacklist patient":"Patient details"} size="wide" busy={blacklistBusy} onClose={()=>{setSelected("");setBlacklisting(false);onDetailsClose?.();}}>
+      {blacklisting&&selectedPatient?<BlacklistForm inline onBusy={setBlacklistBusy} target={{patientId:selectedPatient.reference,displayName:selectedPatient.displayName||"Patient account"}} cancel={()=>setBlacklisting(false)} saved={message=>{setBlacklisting(false);setSelected("");setProfileMessage(message);state.reload();onBlacklisted?.();}}/>:<>
+      <div className="patient-detail-summary">
+        <div className="patient-detail-identity"><span className="patient-detail-avatar" aria-hidden="true">{(selectedPatient?.displayName||"P").trim().split(/\s+/).slice(0,2).map(part=>part[0]).join("")}</span><div><h2>{selectedPatient?.displayName||"Patient account"}</h2><p>{selectedPatient?.email}</p>{selectedPatient&&<span className={"profile-state profile-state--"+selectedPatient.profileStatus}>{selectedPatient.profileStatus==="approved"?"Approved":selectedPatient.profileStatus==="blacklisted"?"Blacklisted":"Unapproved"}</span>}</div></div>
+        {onBlacklist&&selectedPatient?.profileStatus==="approved"&&!record.loading&&!record.error&&record.data&&<button type="button" className="staff-button--danger patient-detail-blacklist-button" onClick={()=>setBlacklisting(true)}>Blacklist patient</button>}
+      </div>
+      <div className="patient-detail-sections">
+        <Resource state={record}>{data=><>
+          <section className="patient-detail-section"><div className="patient-detail-section-heading"><WorkspaceIcon name="patients"/><h3>Patient information</h3></div><Value value={data.patient.profile}/></section>
+          <section className="patient-detail-section"><div className="patient-detail-section-heading"><WorkspaceIcon name="appointments"/><h3>Appointment history</h3><span className="patient-detail-count">{data.appointments.length}</span></div><AppointmentTable items={data.appointments} zone={data.clinicTimeZone}/></section>
+        </>}</Resource>
+        <Resource state={medical}>{data=><section className="patient-detail-section"><div className="patient-detail-section-heading"><WorkspaceIcon name="info"/><h3>Patient-reported medical information</h3></div><Value value={data.details}/></section>}</Resource>
+      </div>
+      </>}
+    </ActionDialog>}
   </section>;
 }
 
-export function PracticeDetails() {
-  const {basePath} = useStaff();
-  const state=useResource("/practice");
-  return <section><p className="staff-eyebrow">Practice administration</p><h1>Doctor and practice</h1><div className="staff-panel"><h2>{practice.clinician}</h2><Value value={{Practice:practice.name,Specialty:practice.specialty,Phone:practice.phone,Email:practice.administrativeEmail,Address:practice.address,Hours:practice.hours}}/></div><Resource state={state}>{data=><div className="staff-panel"><h2>Booking configuration</h2><p>Appointments last {data.appointmentMinutes} minutes. Clinic time zone: {data.clinicTimeZone}.</p><Value value={data.providers}/><Link to={basePath+"/availability"}>Manage working hours and blocked dates →</Link></div>}</Resource></section>;
+export function BookingSettingsPanel({data,reload,onSaved}) {
+ const [minutes,setMinutes]=useState(data.appointmentMinutes);
+ const [days,setDays]=useState(String(data.horizonDays));
+ const [version,setVersion]=useState(data.version);
+ const [pendingSettings,setPendingSettings]=useState(null);
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
+ return <section className="staff-panel booking-settings-panel" aria-labelledby="booking-settings-title"><p className="staff-eyebrow">Patient booking</p><h2 id="booking-settings-title">Set up your appointments</h2><p>Choose the length of each visit and how far ahead patients can book. Patients simply choose an available date and time.</p>
+ <form onSubmit={event=>{event.preventDefault();setPendingSettings({appointmentMinutes:minutes,horizonDays:Number(days),expectedVersion:version});}}>
+ <fieldset disabled={busy}><legend>Appointment booking settings</legend><div className="booking-settings-fields"><label>How long is each appointment?<select value={minutes} onChange={e=>{setMinutes(Number(e.target.value));setMessage("");}}>{[15,20,30,45,60].map(value=><option key={value} value={value}>{value} minutes</option>)}</select><span className="staff-help">This is the only appointment length offered to patients.</span></label><label>How many days ahead can patients book?<input type="number" min="1" max="365" step="1" required value={days} onChange={e=>{setDays(e.target.value);setMessage("");}}/><span className="staff-help">For example, 30 allows booking through the next 30 days.</span></label></div>
+ <div className="booking-settings-summary"><strong>Your booking page will offer {minutes}-minute appointments</strong><p>Patients can choose an available time up to {days || "—"} days ahead. Pending and approved appointments block their occupied time.</p></div><p className="staff-help">Existing appointments keep their original date, time, and length. Working hours and closed days still apply.</p><div className="staff-actions"><button disabled={busy}>{busy?"Saving…":"Save booking settings"}</button><Link to="/admin/availability">Choose available days and times →</Link></div></fieldset></form>
+ {pendingSettings&&<Confirm title="Save appointment booking settings?" onCancel={()=>setPendingSettings(null)} reload={reload} onConfirm={async()=>{setBusy(true);setError("");setMessage("");try{const result=await post("/practice/booking-settings",pendingSettings);setVersion(result.version);setMessage(result.message);onSaved?.(result);}finally{setBusy(false);}}}><p>New requests will use {pendingSettings.appointmentMinutes}-minute visits, available up to {pendingSettings.horizonDays} days ahead. Existing appointments keep their current times.</p></Confirm>}
+ <p role="status" className="booking-settings-success">{message}</p>{message && <button type="button" onClick={reload}>Refresh saved settings</button>}{error && <div role="alert"><p>{error}</p><button type="button" onClick={reload}>Reload current settings</button></div>}</section>;
 }

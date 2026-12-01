@@ -1,3 +1,4 @@
+import { requireAdminSlot } from "../src/staff/admin-policy.mjs";
 import { parseArgs } from "node:util";
 import { Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
@@ -65,6 +66,7 @@ try {
 
   const codes = await transaction(async c => {
     const guard = await lockSecurity(c);
+    await requireAdminSlot(c);
     const [count] = await query(
       "SELECT COUNT(*) AS total FROM staff_local_credentials", [], c
     );

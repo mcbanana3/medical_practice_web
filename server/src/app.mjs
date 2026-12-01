@@ -1,3 +1,4 @@
+import { bookingSettings } from "./booking-settings.mjs";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import cors from "cors";
@@ -101,15 +102,17 @@ export function createApp({
 
   app.get("/api/booking/options", async (request, response) => {
     const options = await bookingOptions();
+    const settings=options[0] || await bookingSettings();
+    const horizonDays=settings.horizonDays;
     const now = (await databaseNow()).setZone(config.zone);
 
     response.json({
       options,
       clinicTimeZone: config.zone,
       minDate: now.toISODate(),
-      maxDate: now.plus({ days: config.horizonDays }).toISODate(),
+      maxDate: now.plus({ days: horizonDays }).toISODate(),
       dateChoices: Array.from(
-        { length: Math.min(7, config.horizonDays + 1) },
+        { length: Math.min(7, horizonDays + 1) },
         (_, index) => now.plus({ days: index }).toISODate()
       ),
       fixtureData: options.some((option) => Boolean(option.demo)),

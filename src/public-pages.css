@@ -1,4 +1,13 @@
 /* Shared public-page design. Keep transactional forms and portal styles independent. */
+.public-site .care-information { padding-block:clamp(24px,4vw,40px); background:linear-gradient(110deg,#f5f2fc,#fcfbf8); border-block:1px solid #e8e3f0; }
+.care-information-heading { margin-bottom:14px; }
+.care-information-heading .eyebrow { margin-bottom:6px; }
+.care-information-heading h2 { margin:0; font-size:clamp(1.6rem,3vw,2.2rem); line-height:1.2; }
+.public-site .care-information .content-section { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.public-site .care-information .content-section h2 { margin:0 0 6px; font-size:1.05rem; }
+.public-site .care-information .content-section p { margin:0; line-height:1.6; color:#535c73; }
+.public-site .care-information .content-section p + p { margin-top:8px; }
+.care-information-copy .button { margin-top:0; min-height:44px; padding:10px 18px; }
 .public-site { background: #fff; }
 .public-site .page-intro { background: radial-gradient(ellipse at 92% 15%, #e8e2ff 0, transparent 55%), linear-gradient(120deg,#faf9ff,#f8f5f0); padding-block: clamp(48px,7vw,96px); border-top:0; border-bottom:1px solid #e8e3f0; }
 .public-site .page-intro .eyebrow { color:#5360a0; }
@@ -90,3 +99,39 @@
 .public-site .reading-width details { border-bottom:1px solid #e5e1ed; padding:18px 0; }
 .public-site .reading-width summary { cursor:pointer; color:#344578; font-weight:600; padding-right:20px; }
 .public-site .reading-width details p { margin:16px 0 0; color:#626c82; line-height:1.85; }
+
+/* Care uses the homepage palette and shared typography in a compact layout. */
+.public-site .care-page .page-intro { padding-block:clamp(32px,4vw,52px); background:radial-gradient(ellipse at 0 0,#eeeafd80,transparent 60%),#fffcf8; }
+.public-site .care-page .page-intro::after { display:none; }
+.care-page .page-intro .eyebrow { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.care-page .page-intro .eyebrow::before { content:""; width:28px; height:2px; background:#b4a7d8; }
+.public-site .care-page .page-intro h1 { max-width:980px; font-size:clamp(2.2rem,4.5vw,3.8rem); line-height:1.12; text-wrap:balance; }
+.public-site .care-page .intro-copy { margin-top:14px; }
+.public-site .care-page .intro-copy p { margin:0; color:#62677a; line-height:1.65; }
+.public-site .care-page .care-information { background:#fff; border-block:1px solid #e8e3ef; }
+.care-information-heading h2 { color:var(--midnight); letter-spacing:-.025em; text-wrap:balance; }
+.care-information-heading .eyebrow { color:#6e6490; font-size:.75rem; }
+.public-site .care-page .care-information-copy { padding:22px 26px; border:1px solid #e7e2ef; background:linear-gradient(115deg,#faf8fe,#fffdf9); border-radius:16px; box-shadow:0 5px 24px #17235004; }
+.public-site .care-page .care-information .content-section h2 { font-size:1rem; color:#38476d; letter-spacing:.005em; }
+.public-site .care-page .care-information .content-section + .content-section { padding-top:14px; border-top:1px solid #e8e3ef; }
+.public-site .care-questions { padding-block:clamp(28px,4vw,48px); scroll-margin-top:24px; }
+.public-site .care-questions .reading-width { padding:clamp(20px,3vw,32px); border-color:#e8e2ee; box-shadow:0 8px 28px #17235004; }
+.care-questions .eyebrow { margin-bottom:8px; font-size:.75rem; color:#6e6490; }
+.care-questions h2 { margin:8px 0 20px; font-size:clamp(1.6rem,2.7vw,2.15rem); line-height:1.2; letter-spacing:-.02em; }
+.public-site .care-questions .reading-width details { padding:0; margin:0 0 8px; border:1px solid #ebe7f1; border-radius:10px; background:#fdfcfe; }
+.public-site .care-questions .reading-width summary { display:flex; align-items:center; justify-content:space-between; gap:16px; list-style:none; padding:14px 16px; line-height:1.5; border-radius:10px; }
+.care-questions summary::-webkit-details-marker { display:none; }
+.care-questions summary::after { content:"+"; display:grid; place-items:center; width:26px; height:26px; flex:0 0 26px; border-radius:50%; color:#59669b; background:#eeebf7; font-size:1.2rem; font-weight:400; }
+.care-questions details[open] summary::after { content:"−"; background:#e3def2; }
+.public-site .care-questions .reading-width details[open] { background:#f8f6fc; border-color:#d9d0eb; }
+.care-questions summary:focus-visible { outline:2px solid #253db8; outline-offset:3px; }
+.public-site .care-questions .reading-width details p { padding:0 16px 16px; }
+.public-site .care-questions .reading-width details p { margin-top:10px; line-height:1.65; }
+.care-page .helpful-section:not(.care-questions) { padding-block:clamp(28px,4vw,48px); }
+.care-page .section-topline { margin-bottom:20px; }
+.care-page .helpful-grid { gap:16px; }
+.care-page .helpful-card { padding:22px; border-radius:14px; }
+.care-page .helpful-card h3 { margin:14px 0 8px; font-size:1.3rem; }
+.care-page .helpful-card p { margin-bottom:16px; line-height:1.6; }
+.care-page .helpful-icon { width:40px; height:40px; border-radius:11px; }
+@media (max-width:640px) { .public-site .care-page .care-information-copy { padding:16px 18px; } }

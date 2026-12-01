@@ -30,9 +30,14 @@ after(async()=>{
 async function call(path,body){const r=await fetch(base+path,{method:body?'POST':'GET',headers:{Origin:config.origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};}
 test('submitted review stays private until admin approval; consent checks and withdrawal enforced',async()=>{
  const key=randomUUID();const input={idempotencyKey:key,locationId:1,providerId:1,displayName:'Synthetic review test',text:'Synthetic review text for automated testing only.',rating:4,publicationConsent:true,captchaToken:'test'};
+ for (const displayName of ['', '   ', undefined]) {
+  assert.equal((await call('/reviews',{...input,displayName})).status,400,'A public display name is required');
+ }
  const result=await call('/reviews',input);assert.equal(result.status,201);
  const [row]=await query("SELECT id,status,version FROM public_review_submissions WHERE status='pending' ORDER BY created_at DESC LIMIT 1");
  ids.push(row.id);assert.equal(row.status,'pending');
+ const rated=await call('/moderation/reviews?status=pending&rating=4');assert.equal(rated.status,200);assert.ok(rated.data.items.some(item=>item.id===row.id));assert.ok(rated.data.items.every(item=>item.rating===4));
+ const otherRating=await call('/moderation/reviews?status=pending&rating=1');assert.equal(otherRating.status,200);assert.ok(!otherRating.data.items.some(item=>item.id===row.id));
  assert.ok(!(await call('/reviews')).data.items.some(r=>r.id===row.id));
  assert.equal((await call('/moderation/reviews/'+row.id+'/action',{action:'approve',expectedVersion:1})).status,400);
  const checks={authenticityConfirmed:true,permissionConfirmed:true,privacyChecked:true,neutralModerationConfirmed:true};

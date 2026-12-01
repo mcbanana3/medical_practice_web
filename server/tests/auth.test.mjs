@@ -10,6 +10,7 @@ let base;
 
 async function clean() {
   for (const table of [
+    "patient_restrictions",
     "appointment_patient_notes",
     "staff_notes",
     "patient_reschedules",
@@ -300,4 +301,27 @@ test("successful account actions queue specific emails and failed actions queue 
  assert.ok((await kinds()).includes("profile_updated"));
  await client.call("/api/portal/sessions/revoke-all",{});
  assert.ok((await kinds()).includes("sessions_revoked"));
+});
+
+
+test("listed returning patient gets an owned manual-review request without a slot hold and can withdraw it",async()=>{
+ const client=await verifiedClient("listed-returning@example.test");
+ const [account]=await query("SELECT id FROM patient_accounts LIMIT 1");
+ await query("INSERT INTO patient_restrictions(id,patient_id,details_enc,created_by,created_at,updated_at) VALUES(?,?,?,'synthetic-test',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",[newId(),account.id,encrypt({displayName:"Synthetic restricted patient",email:"",phone:"",reason:"Synthetic test"})]);
+ const metadata=(await client.call("/api/booking/options")).data,option=metadata.options[0];
+ let selected,parameters;
+ for(const date of metadata.dateChoices.filter(d=>d>metadata.minDate)){
+  parameters=new URLSearchParams({locationId:option.locationId,providerId:option.providerId,typeId:option.typeId,date});
+  selected=(await client.call("/api/booking/availability?"+parameters)).data.slots[0];if(selected)break;
+ }
+ assert.ok(selected);
+ const body={locationId:option.locationId,providerId:option.providerId,typeId:option.typeId,startsAt:selected.startsAt,name:"Synthetic listed patient",email:"listed-returning@example.test",phone:"4323370555",reason:"Annual checkup",captchaToken:"test"};
+ const created=await client.call("/api/portal/requests",body,{"Idempotency-Key":crypto.randomUUID()});assert.equal(created.status,201);assert.equal(created.data.receipt.submissionStatus,"manual_review");
+ const ref=created.data.receipt.reference;
+ const detail=(await client.call("/api/portal/appointments/"+ref)).data;assert.equal(detail.status,"manual_review");assert.equal(detail.canCancel,true);assert.equal(detail.canReschedule,false);
+ assert.ok((await client.call("/api/booking/availability?"+parameters)).data.slots.some(s=>s.startsAt===selected.startsAt));
+ assert.ok((await client.call("/api/portal/overview")).data.items.some(r=>r.reference===ref));
+ assert.equal((await client.call("/api/portal/appointments/"+ref+"/cancel",{expectedVersion:detail.version})).status,200);
+ assert.equal((await client.call("/api/portal/appointments/"+ref)).data.status,"cancelled");
+ const notices=await query("SELECT payload_enc FROM notification_outbox WHERE request_id=? AND recipient_type='patient'",[ref]);assert.ok(notices.some(n=>decrypt(n.payload_enc).event==="manual_review_cancelled"));
 });

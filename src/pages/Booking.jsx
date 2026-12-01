@@ -404,7 +404,7 @@ export default function Booking() {
                     <>
                       <div className="booking-practice" aria-label="Appointment details">
                         <strong>{practice.clinician}</strong>
-                        <span className="booking-practice-duration">30-minute appointment</span>
+                        <span className="booking-practice-duration">{chosen?.durationMinutes}-minute appointment</span>
                         <span className="booking-practice-address">{practice.address}</span>
                       </div>
                       <div className="field">
@@ -540,7 +540,7 @@ export default function Booking() {
                   {step === 4 && (
                     <>
                       <Notice title="Staff approval is required">
-                        Submitting creates a pending request, not a confirmed appointment.
+                        Submitting sends a request for review. An appointment is confirmed only after approval.
                       </Notice>
 
                       {pending.current?.body === null && uncertain ? (
@@ -605,7 +605,7 @@ export default function Booking() {
             </div>
 
             <aside className="booking-aside">
-              <span className="booking-duration">30 minute visit</span><p className="eyebrow">Your appointment</p>
+              <span className="booking-duration">{chosen?.durationMinutes} minute visit</span><p className="eyebrow">Your appointment</p>
               <h3>{practice.clinician}</h3><p>{practice.address}</p>
               <p>Only staff approval produces a confirmed appointment.</p>
               <hr />
@@ -634,7 +634,7 @@ export function ReceiptPreview() {
     const value = location.state?.receipt;
 
     if (
-      value?.submissionStatus === "pending" &&
+      ["pending","manual_review"].includes(value?.submissionStatus) &&
       /^[a-f0-9]{32}$/.test(value.reference)
     ) {
       setReceipt(value);
@@ -649,7 +649,7 @@ export function ReceiptPreview() {
       >
         <p>
           {receipt
-            ? "Your request was saved and entered the pending staff-review workflow."
+            ? "Your request was saved for review by the practice."
             : "No verified submission receipt is available in this page state."}
         </p>
       </PageIntro>
@@ -659,12 +659,15 @@ export function ReceiptPreview() {
           {receipt ? (
             <>
               <Notice title="Received — staff approval still required">
+                {receipt.submissionStatus==="manual_review"&&<p>Your request needs manual review. No appointment time is reserved. Please wait for the practice to contact you.</p>}
+
+
                 This receipt records submission. It is not a current-status
                 lookup and does not confirm an appointment.
               </Notice>
               <Facts items={[
                 ["Safe request reference", receipt.reference],
-                ["Status at submission", "Pending staff approval"],
+                ["Status at submission", receipt.submissionStatus==="manual_review"?"Manual review — no time reserved":"Pending staff approval"],
                 ["Clinic time zone", receipt.clinicTimeZone],
                 ["Support", receipt.supportContact]
               ]} />

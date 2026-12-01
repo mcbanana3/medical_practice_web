@@ -1,3 +1,5 @@
+import { enqueueNotifications } from "../notifications.mjs";
+import { bookingSettings } from "../booking-settings.mjs";
 import { z } from "zod";
 import { DateTime } from "luxon";
 import { config } from "../config.mjs";
@@ -227,11 +229,15 @@ export function mountManagement({ add, need, scopeSQL }) {
       );
     }
 
+    const calendarDays=await query("SELECT DATE_FORMAT(local_date,'%Y-%m-%d') AS date,location_id,provider_id,closed FROM doctor_calendar_days WHERE provider_id=? AND local_date>=? ORDER BY local_date,location_id",[providerId,clinicDay],connection);
+    const calendarBlocks=await query("SELECT location_id,provider_id,starts_at,ends_at FROM doctor_calendar_blocks WHERE provider_id=? AND local_date>=? ORDER BY starts_at,location_id",[providerId,clinicDay],connection);
     const data = {
+      calendarDays,calendarBlocks,
       clinicDay,
       zone: config.zone,
       lead: config.leadMinutes,
-      horizon: config.horizonDays,
+      horizon: (await bookingSettings(connection)).horizonDays,
+      appointmentMinutes: (await bookingSettings(connection)).appointmentMinutes,
       revision: revision.version,
       bookings,
       weekly,
@@ -295,6 +301,7 @@ export function mountManagement({ add, need, scopeSQL }) {
         zone: config.zone
       });
       const day = local.toISODate();
+      if(state.calendarDays.some(row=>matchesPair(row)&&row.date===day&&Number(row.closed)) || state.calendarBlocks.some(row=>matchesPair(row)&&row.starts_at<booking.ends_at&&row.ends_at>booking.starts_at))return true;
 
       const applicable = exceptions.filter(row =>
         row.date === day &&
@@ -460,6 +467,8 @@ export function mountManagement({ add, need, scopeSQL }) {
     validateSchedule(edit, state.now);
 
     const found = conflicts(state, edit);
+    const previousConflicts=new Set(conflicts(state,{...edit,weekly:state.weekly.filter(row=>Number(row.location_id)===edit.locationId&&Number(row.provider_id)===edit.providerId),exceptions:state.exceptions.filter(row=>Number(row.location_id)===edit.locationId&&Number(row.provider_id)===edit.providerId&&row.date>=edit.from&&row.date<=edit.to)}).map(row=>row.reference));
+    const newlyAffected=found.filter(row=>!previousConflicts.has(row.reference));
     if (found.length && !body.acknowledgeConflicts) {
       fail("ACK_REQUIRED", "Review and acknowledge the listed conflicts.");
     }
@@ -524,8 +533,14 @@ export function mountManagement({ add, need, scopeSQL }) {
       conflictCount: found.length
     });
 
+    for(const booking of newlyAffected){
+      const [row]=await query("SELECT contact_enc FROM appointment_requests WHERE id=?",[booking.reference],connection);
+      await query("UPDATE appointment_requests SET version=version+1 WHERE id=?",[booking.reference],connection);
+      await enqueueNotifications(connection,booking.reference,"availability_changed",decrypt(row.contact_enc).email);
+      await audit(connection,booking.reference,ctx.subject,"appointment.reschedule_email_requested",{locationId:edit.locationId,providerId:edit.providerId});
+    }
     return {
-      message: "Availability saved. Existing appointments were not changed."
+      message: `Availability saved. ${newlyAffected.length} patient reschedule emails queued. Existing appointments remain reserved until rescheduled or cancelled.`
     };
   });
 

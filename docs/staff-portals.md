@@ -1,6 +1,10 @@
 # Practice team portals
 
-Both doctor/admin and staff accounts sign in at **/staff/login**. There is no role selector or public team registration. The verified session's saved grants determine the destination: administrator → /admin; scheduler (staff) → /staff. /admin/login redirects to the shared login.
+Doctor/admin accounts sign in at **/admin/login** and open **/admin**, with a dedicated dashboard for team access, practice settings, working hours, and activity. Appointments, patients, and reviews live in /staff; old /admin links to those pages redirect there. Staff accounts continue to use **/staff/login** and **/staff**. Admins can also sign in at /staff/login using the same credentials and work in /staff with their full saved permissions. Staff accounts cannot use /admin/login. The shared session lets admins switch portals without another sign-in. Password setup, recovery, and email verification use the corresponding /admin or /staff routes. Public team registration is unavailable.
+
+A maximum of two distinct administrator assignments is enforced, including pending and disabled admin accounts. The doctor retains administrator access. Admin invitations and role promotions share a database guard to prevent concurrent requests exceeding the limit. The initial provisioning CLI uses the same policy. Remove an admin assignment to free a position; disabling the account alone does not free it.
+
+The synthetic test admin created by the earlier data generator was converted to limited staff so the second real administrator position is available. No second real admin was created automatically.
 
 ## Permissions
 
@@ -39,3 +43,29 @@ The appointment email worker automatically expires pending requests when their s
 Staff and admins can mark approved visits completed after the scheduled end or record nonattendance after the start. Resolve any pending replacement first. Outcomes appear in the linked patient portal.
 
 Patient-visible notes are added from appointment detail, confirmed before publication, encrypted at rest, and retained as dated entries. They are available only through the linked patient’s authorized appointment endpoint. Private administrative notes remain separate. Emails announce that a note is available without including its text. Migration 011 is required before deploying this release.
+
+## Doctor booking controls
+
+Admin → Overview shows **Set up your appointments** directly on the dashboard. Select the single appointment length (15, 20, 30, 45, or 60 minutes), enter how many days ahead patients may book (1–365), and select **Save booking settings**. Thirty minutes remains the default. The same controls appear under Practice. The public booking page and new reservations use the saved length and date window, including patient rescheduling. Existing appointments retain their times and length. Pending and approved reservations continue to block overlapping time.
+
+Only administrators can save these settings. Updates are version checked, audited, and serialized with bookings. Apply migration 012 before deploying this code. The booking window initially uses the existing environment value until first saved. Working hours and closed days are managed through the link below the booking controls.
+
+## Date and time controls
+
+Open **Admin → Booking calendar**. The first card releases a rolling window of 1–365 days and sets the single visit length. Select a date on the month calendar. Check **Close this whole day**, or uncheck individual appointment times. Checked means the doctor is available; booked slots remain reserved and never allow duplicate bookings. Closed regular weekdays and holidays are marked on the month calendar as well.
+
+Choose **Review day changes** to see affected appointments, then **Save and send reschedule emails**. Newly affected pending or approved appointments receive an email with the appointment details, portal link, and practice phone number. Guests can call for assistance; returning patients can request a replacement through their portal. Existing appointments are retained until rescheduled or cancelled. Re-saving the same block does not requeue the same notice. Reopening a date or time makes it available again, subject to normal hours and existing bookings. A changed booking or schedule invalidates an older review before it can be saved.
+
+Regular-hours changes also queue notices for newly affected appointments after the existing impact review. Apply migration 013 before deploying. All calendar changes require the administrator availability permission, are serialized with bookings, and are audited. SMTP delivery uses the configured outbox worker (currently Mailpit locally).
+
+## Administrator patient blacklist
+
+Admin → Patient blacklist provides patient-directory actions, identity checks from every review status, entry removal/reactivation, and flagged requests. The controls are absent from the staff workspace and API access requires the administrator access permission. Public review names and ratings do not verify identity: associate a known account or verified contact explicitly. A restriction does not change publication or cancel existing appointments.
+
+New requests matching an active account/email/normalized US phone are saved as **manual_review** and do not reserve a slot. The patient receives a manual-review acknowledgement saying no time is reserved; the doctor receives a contact-match alert. This is a human review signal, not proof of wrongdoing. The admin can decline a request or allow it into the normal approval queue after checking current availability. Removing a restriction restores the ordinary process for future requests. Existing manual-review requests remain in the review queue until an admin acts. Email and phone details/reasons are encrypted; keyed hashes support exact matching. Changes are audited. Migration 014 is required. Delivery still uses local Mailpit until production SMTP is configured.
+
+## Three patient profile states
+
+Profile approval is separate from authentication and email verification. Registered profiles have an administrator label of **Approved** or **Unapproved**, and both continue to use the normal patient portal and booking flow. New profiles default to Unapproved. Migration 015 labels existing email-verified profiles Approved without changing their access. Email verification and disabled-account checks continue to apply as before.
+
+An active account/email/phone blacklist match makes the effective profile state **Blacklisted**, regardless of its stored approval label. New matching requests still enter manual review without reserving time and notify the doctor. Only admins can change approval from Admin → Patient blacklist → Patients, using a version-checked confirmation. Active restrictions must be removed first; removing a restriction restores the stored Approved/Unapproved label. Existing appointments and historical manual-review requests are not automatically changed.

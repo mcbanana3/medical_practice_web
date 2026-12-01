@@ -1,0 +1,43 @@
+.action-dialog {
+ box-sizing:border-box; position:fixed; inset:0; margin:auto;
+ width:min(560px,calc(100vw - 32px)); max-width:none;
+ max-height:calc(100dvh - 40px); padding:0 !important;
+ border:1px solid #dce3ed !important; border-radius:22px !important;
+ background:#fff; color:#283950; box-shadow:0 28px 100px #14233945 !important;
+ overflow:auto; overscroll-behavior:contain; font:400 16px/1.65 "Source Sans 3",sans-serif;
+ transform-origin:center; scrollbar-gutter:stable;
+}
+.action-dialog[open] { animation:action-dialog-enter .24s cubic-bezier(.2,.8,.2,1) both; }
+.action-dialog::backdrop { background:rgb(18 31 51 / .58); backdrop-filter:blur(5px); animation:action-backdrop-enter .2s ease-out both; }
+.action-dialog.action-dialog--wide { width:min(920px,calc(100vw - 32px)); }
+.action-dialog-header { position:sticky; top:0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:20px; padding:24px 28px 20px; border-bottom:1px solid #e7ecf2; background:#fff; }
+.action-dialog-header > div { min-width:0; }
+.action-dialog .action-dialog-header h2 { margin:0; color:#263b56; font:600 clamp(21px,3vw,27px)/1.3 "Source Sans 3",sans-serif; letter-spacing:-.025em; overflow-wrap:anywhere; }
+.action-dialog .action-dialog-eyebrow { margin:0 0 5px; font-size:10px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:#647b91; }
+.action-dialog .action-dialog-close { display:grid; place-items:center; flex:0 0 38px; width:38px; height:38px; min-height:38px; padding:0; margin:0; border:1px solid #dce3ed; border-radius:50%; background:#f3f6fa; color:#3c526c !important; box-shadow:none; font:400 26px/1 sans-serif; }
+.action-dialog .action-dialog-close:hover:not(:disabled) { background:#e7edf5; border-color:#b6c6d8; }
+.action-dialog-content { padding:24px 28px 28px; min-width:0; overflow-wrap:anywhere; }
+.action-dialog-content > :first-child { margin-top:0; }
+.action-dialog-content > :last-child { margin-bottom:0; }
+.action-dialog-content form { min-width:0; }
+.action-dialog .staff-panel,.action-dialog .patient-action-panel { margin:0; border:0; box-shadow:none; padding:0; background:transparent; }
+.action-dialog .staff-actions,.action-dialog .button-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:24px; }
+.action-dialog .staff-actions > button,.action-dialog .button-row > button { margin:0; min-height:44px; padding:10px 18px; border-radius:10px; line-height:1.4; }
+.action-dialog .staff-check,.action-dialog .patient-check { display:flex; flex-direction:row; align-items:flex-start; gap:10px; margin:18px 0; padding:14px; background:#f4f7fb; border-radius:10px; }
+.action-dialog .staff-check input,.action-dialog .patient-check input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:4px 0 0; }
+.action-dialog .staff-check span,.action-dialog .patient-check span { font-size:14px; line-height:1.65; }
+.action-dialog .patient-action-panel > h2 { display:none; }
+.action-dialog .error-summary,.action-dialog .staff-error { margin:16px 0; }
+.action-dialog.action-dialog--closing { animation:action-dialog-leave .16s ease-in both; pointer-events:none; }
+.action-dialog.action-dialog--closing::backdrop { animation:action-backdrop-leave .16s ease-in both; }
+@keyframes action-dialog-enter { from { opacity:0; transform:translateY(16px) scale(.97); } to { opacity:1; transform:translateY(0) scale(1); } }
+@keyframes action-dialog-leave { to { opacity:0; transform:translateY(8px) scale(.985); } }
+@keyframes action-backdrop-enter { from { opacity:0; } to { opacity:1; } }
+@keyframes action-backdrop-leave { to { opacity:0; } }
+@media(max-width:640px) {
+ .action-dialog,.action-dialog.action-dialog--wide { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); border-radius:17px !important; }
+ .action-dialog-header { padding:20px; gap:12px; }
+ .action-dialog-content { padding:20px; }
+ .action-dialog .staff-actions > button,.action-dialog .button-row > button { flex:1 1 180px; }
+}
+@media(prefers-reduced-motion:reduce) { .action-dialog[open],.action-dialog::backdrop,.action-dialog.action-dialog--closing,.action-dialog.action-dialog--closing::backdrop { animation:none; } }

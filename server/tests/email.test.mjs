@@ -32,3 +32,20 @@ test('email HTML escapes supplied labels and refuses external action links',()=>
  assert.ok(!mail.html.includes('<script>'));assert.ok(mail.html.includes('&lt;script&gt;'));
  assert.ok(!emailContent('Test',['Safe'],{url:'https://untrusted.example/'}).html.includes('href='));
 });
+
+
+test('doctor unavailability emails request rescheduling without claiming an automatic move',()=>{
+ const mail=renderMessage({...snapshot,event:'availability_changed'},'approved');
+ assert.match(mail.subject,/reschedule your appointment/i);
+ assert.match(mail.text,/no longer available/);assert.match(mail.text,/not been moved or cancelled automatically/);
+ assert.ok(mail.text.includes(config.support));assert.ok(mail.text.includes(snapshot.reference));assert.ok(mail.text.includes(config.origin+'/portal'));
+ assert.ok(mail.html.includes('Please reschedule your appointment'));
+});
+
+
+test('listed patient receives an honest manual-review receipt and doctor receives a contact-match alert',()=>{
+ const patient=renderMessage({...snapshot,event:'manual_review_requested'},'manual_review');
+ assert.match(patient.text,/No appointment time has been reserved/);assert.ok(!/blacklist|suspicious/i.test(patient.text));
+ const doctor=renderMessage({...snapshot,event:'manual_review_requested',recipient:'admin'},'manual_review');
+ assert.match(doctor.subject,/Suspicious activity detected/);assert.match(doctor.text,/blacklist entry/);assert.match(doctor.text,/not proof of wrongdoing/);assert.ok(doctor.text.includes(snapshot.reference));
+});

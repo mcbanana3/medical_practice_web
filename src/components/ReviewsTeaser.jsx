@@ -11,15 +11,19 @@ export default function ReviewsTeaser() {
             <h2>Perspectives,<br />with context.</h2>
           </div>
           <div>
-            <p>Read approved feedback or share your own experience.</p>
+            <p>Read community feedback or share your own experience.</p>
             <Button to="/reviews" variant="light">Explore reviews</Button>
           </div>
           <span className="teaser-decoration" aria-hidden="true">“</span>
         </div>
       </section>
-      <section className="section">
+      <section className="section reviews-preview-section">
         <div className="container">
           <PublishedReviews limit={3} paginated={false} />
+          <div className="reviews-section-actions">
+            <Button to="/reviews">View all reviews</Button>
+            <a className="button button--outline" href="/reviews#share-review">Write a review</a>
+          </div>
         </div>
       </section>
     </>

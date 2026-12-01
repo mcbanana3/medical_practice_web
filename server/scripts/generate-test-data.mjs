@@ -70,7 +70,7 @@ try{
   add("patient_details",[id,encrypt({displayName:name,phone,dateOfBirth:randomInt(1950,2001)+"-"+String(randomInt(1,13)).padStart(2,"0")+"-"+String(randomInt(1,29)).padStart(2,"0"),address:"Synthetic test address — not a residence",emergencyContactName:"Synthetic Emergency Contact",emergencyContactRelationship:"Test contact",emergencyContactPhone:"+14325550199",heightCm:randomInt(150,195),weightKg:randomInt(50,110),allergies:"Synthetic testing only",medications:"Synthetic testing only",conditions:"Synthetic testing only",medicalHistory:"Synthetic profile, not a clinical record."}),1,created]);
   manifest.patients.push(id);people.push({id,email,name,phone});if(i<5)manifest.patientExamples.push({id,email,name});
  }
- for(const [role,enabled] of [["administrator",true],["scheduler",true],["scheduler",false]]){
+ for(const [role,enabled] of [["scheduler",true],["scheduler",false]]){
   const subject="synthetic:"+newId(),email=batch+"."+(enabled?role:"disabled-staff")+"@example.test",name="Synthetic "+(role==="administrator"?"Doctor Admin":enabled?"Staff Member":"Disabled Staff");
   add("staff_users",[subject,S.issuer,name,enabled?1:0,1,stamp(30)]);
   add("staff_local_credentials",[subject,emailHash(email),encrypt({email}),sHash,role==="administrator"?1:0,stamp(30),stamp(30)]);

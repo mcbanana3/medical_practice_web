@@ -1,3 +1,4 @@
+import ActionDialog from "../components/ActionDialog.jsx";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Brand } from "../components/Header.jsx";
@@ -14,6 +15,7 @@ import PatientProfile from "../components/PatientProfile.jsx";
 import PatientAppointmentDetail from "../components/PatientAppointmentDetail.jsx";
 
 const statusLabels = {
+  manual_review: "Manual review — no time reserved",
   pending: "Requested — pending approval",
   approved: "Approved — confirmed",
   reschedule_requested: "Reschedule requested",
@@ -197,6 +199,7 @@ function Security() {
   const [captcha, setCaptcha] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [passwordOpen,setPasswordOpen]=useState(false),[pendingAction,setPendingAction]=useState(null);
   const widget = useRef(null);
   const sending = useRef(false);
 
@@ -216,8 +219,10 @@ function Security() {
       await auth.refresh();
       sessions.reload();
       setMessage(result.message || "Security action completed.");
+      return true;
     } catch (error) {
       setMessage(error.message);
+      return false;
     } finally {
       sending.current = false;
       setBusy(false);
@@ -233,9 +238,10 @@ function Security() {
       {message && <div className="portal-feedback" role="status">{message}</div>}
       <section className="portal-block">
         <h2>{auth.patient.hasPassword ? "Change password" : "Set a password"}</h2>
-        <form onSubmit={(event) => {
+        <Button type="button" onClick={()=>{setMessage("");setCaptcha("");setPasswordOpen(true);}}>Manage password and sign-in</Button>
+        {passwordOpen&&<ActionDialog title="Password and sign-in" onClose={()=>{setPasswordOpen(false);setCurrentPassword("");setNewPassword("");setCaptcha("");}} busy={busy}><p role="status">{message}</p><form onSubmit={async(event) => {
           event.preventDefault();
-          action("/api/portal/password", { currentPassword, newPassword }, true);
+          if(await action("/api/portal/password", { currentPassword, newPassword }, true))setPasswordOpen(false);
         }}>
           {auth.patient.hasPassword && (
             <div className="field">
@@ -265,12 +271,12 @@ function Security() {
             )}
             {auth.patient.googleLinked && auth.patient.hasPassword && (
               <Button type="button" variant="outline" disabled={busy}
-                onClick={() => action("/api/portal/google/unlink", { currentPassword }, true)}>
+                onClick={() => setPendingAction({title:"Unlink Google sign-in?",path:"/api/portal/google/unlink",body:{currentPassword},needsCaptcha:true})}>
                 Unlink Google
               </Button>
             )}
           </>
-        )}
+        )}</ActionDialog>}
       </section>
 
       <section className="portal-block">
@@ -285,7 +291,7 @@ function Security() {
                     <p className="help">Last active: {new Date(item.lastSeenAt).toUTCString()}</p>
                   </div>
                   <Button type="button" variant="outline" disabled={busy}
-                    onClick={() => action("/api/portal/sessions/revoke", { id: item.id })}>
+                    onClick={() => setPendingAction({title:item.current?"Sign out this session?":"Revoke this session?",path:"/api/portal/sessions/revoke",body:{id:item.id}})}>
                     Revoke
                   </Button>
                 </li>
@@ -294,11 +300,12 @@ function Security() {
           )}
         </DataState>
         <Button type="button" variant="outline" disabled={busy}
-          onClick={() => { if (window.confirm("Sign out all devices, including this one?")) action("/api/portal/sessions/revoke-all", {}); }}>
+          onClick={() => setPendingAction({title:"Sign out all devices?",path:"/api/portal/sessions/revoke-all",body:{}})}>
           Sign out all sessions
         </Button>
       </section>
 
+      {pendingAction&&<ActionDialog title={pendingAction.title} onClose={()=>setPendingAction(null)} busy={busy}><p>This updates access to your patient account. You may need to sign in again.</p><p role="status">{message}</p><div className="button-row"><Button type="button" disabled={busy} onClick={async()=>{if(await action(pendingAction.path,pendingAction.body,pendingAction.needsCaptcha))setPendingAction(null);}}>{busy?"Working…":"Confirm action"}</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>setPendingAction(null)}>Go back</Button></div></ActionDialog>}
     </>
   );
 }
@@ -308,6 +315,7 @@ export default function Portal() {
   const { pathname } = useLocation();
   const [logoutError, setLogoutError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [logoutOpen,setLogoutOpen]=useState(false);
   const main = useRef(null);
   useEffect(() => { main.current?.focus({preventScroll:true}); window.scrollTo({top:0,behavior:"instant"}); }, [pathname, Boolean(auth.patient)]);
   async function signOut() {
@@ -369,13 +377,14 @@ export default function Portal() {
 
   return (
     <div className="patient-shell">
+      {logoutOpen&&<ActionDialog title="Sign out of the patient portal?" onClose={()=>setLogoutOpen(false)} busy={signingOut}><p>You'll need to sign in again to view your records.</p>{logoutError&&<p role="alert">{logoutError}</p>}<div className="button-row"><Button type="button" disabled={signingOut} onClick={signOut}>{signingOut?"Signing out…":"Sign out"}</Button><Button type="button" variant="outline" disabled={signingOut} onClick={()=>setLogoutOpen(false)}>Stay signed in</Button></div></ActionDialog>}
       <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="portal-header">
         <div className="container">
           <Brand />
           <span>Patient portal</span>
-          <button type="button" className="text-button" disabled={signingOut} onClick={signOut}>
-            {signingOut ? "Signing out�" : "Sign out"}
+          <button type="button" className="text-button" disabled={signingOut} onClick={()=>setLogoutOpen(true)}>
+            {signingOut ? "Signing out…" : "Sign out"}
           </button>
         </div>
       </header>

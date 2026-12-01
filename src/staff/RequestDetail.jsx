@@ -1,3 +1,4 @@
+import ActionDialog from "../components/ActionDialog.jsx";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { post, params } from "./client.js";
@@ -35,6 +36,7 @@ function Editor({ data: d, reload, saved }) {
   const { can, options, basePath } = useStaff();
   const [reason, setReason] = useState("");
   const [patientNote, setPatientNote] = useState("");
+  const [noteOpen,setNoteOpen]=useState(false),[proposalOpen,setProposalOpen]=useState(false);
   const [date, setDate] = useState("");
   const [slot, setSlot] = useState("");
   const [confirm, setConfirm] = useState(null);
@@ -156,13 +158,13 @@ function Editor({ data: d, reload, saved }) {
       )}
 
       {can("patient_notes", d.locationId, d.providerId) && <section className="staff-panel staff-shared-notes"><p className="staff-eyebrow">Shared with the patient</p><h2>Appointment notes for the patient</h2><p>These notes appear in the linked patient portal. Keep private administrative comments in the separate private notes field.</p>
-        {["approved","completed","no_show"].includes(d.status) && <form onSubmit={event=>{
+        {["approved","completed","no_show"].includes(d.status) && <><button type="button" onClick={()=>setNoteOpen(true)}>Add patient note</button>{noteOpen&&<ActionDialog title="Add an appointment note" size="wide" onClose={()=>setNoteOpen(false)}><form onSubmit={event=>{
           event.preventDefault();
           show("Publish appointment note",async()=>{
             const result=await post("/requests/"+d.reference+"/patient-notes",{text:patientNote.trim(),expectedVersion:d.version});
             saved(result);
           },<><p>The patient will be able to read this note in their portal. Its text will not be included in email.</p><blockquote className="staff-note-preview">{patientNote}</blockquote></>);
-        }}><label htmlFor="patient-appointment-note">Message or follow-up instructions for the patient<textarea id="patient-appointment-note" rows={5} required maxLength={3000} value={patientNote} onChange={event=>setPatientNote(event.target.value)} /></label><p className="staff-help">{patientNote.length}/3000 characters. Published notes are retained with the appointment.</p><button disabled={!patientNote.trim()}>Publish note to patient portal</button></form>}
+        }}><label htmlFor="patient-appointment-note">Message or follow-up instructions for the patient<textarea id="patient-appointment-note" rows={5} required maxLength={3000} value={patientNote} onChange={event=>setPatientNote(event.target.value)} /></label><p className="staff-help">{patientNote.length}/3000 characters. Published notes are retained with the appointment.</p><button disabled={!patientNote.trim()}>Publish note to patient portal</button></form></ActionDialog>}</>}
         {(d.patientNotes || []).length ? <div className="staff-shared-note-list">{d.patientNotes.map((note,index)=><article key={index}><p className="staff-help">{note.author} · {dateTime(note.createdAt,zone)}</p><p className="staff-note-text">{note.text}</p></article>)}</div> : <p className="staff-help">No patient-visible notes have been published.</p>}
       </section>}
 
@@ -176,7 +178,7 @@ function Editor({ data: d, reload, saved }) {
         </p>
 
         {decide && ["pending", "approved"].includes(d.status) && (
-          <form className="staff-grid" onSubmit={event => {
+          <><button type="button" onClick={()=>setProposalOpen(true)}>Suggest another appointment time</button>{proposalOpen&&<ActionDialog title="Suggest another appointment time" size="wide" onClose={()=>setProposalOpen(false)}><form className="staff-grid" onSubmit={event => {
             event.preventDefault();
             show(
               "Send alternate-time suggestion",
@@ -220,7 +222,7 @@ function Editor({ data: d, reload, saved }) {
             {slots.loading && <p role="status">Loading available times…</p>}
             <Problem error={slots.error} reload={slots.reload} />
             {slots.data && !slots.data.slots.length && <p>No available times on this date.</p>}
-          </form>
+          </form></ActionDialog>}</>
         )}
 
         {!d.proposals.length && <p>No staff suggestions.</p>}

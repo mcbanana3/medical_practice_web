@@ -21,14 +21,14 @@ const checkNames = [
 ];
 const text = z.string().trim().min(10).max(3000)
   .refine(value => !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value));
-const displayName = z.string().trim().max(80)
+const displayName = z.string().trim().min(1).max(80)
   .refine(value => !/[\x00-\x1f\x7f]/.test(value));
 
 const submissionSchema = z.object({
   idempotencyKey: z.string().uuid(),
   locationId: id,
   providerId: id,
-  displayName: displayName.default(""),
+  displayName,
   text,
   rating: z.number().int().min(1).max(5).nullable().default(null),
   publicationConsent: z.literal(true),
@@ -193,7 +193,7 @@ export function createPublicReviewsRouter({
       const key = body.idempotencyKey.toLowerCase();
       const storedKey = digest("public-review-submission:" + key);
       const raw = {
-        displayName: body.displayName || "Anonymous",
+        displayName: body.displayName,
         text: body.text,
         rating: body.rating
       };
@@ -323,6 +323,7 @@ export function mountReviewModeration({ add, need, scopeSQL }) {
       status: z.enum(statuses).default("pending"),
       locationId: queryId.optional(),
       providerId: queryId.optional(),
+      rating: z.coerce.number().int().min(1).max(5).optional(),
       offset: z.coerce.number().int().min(0).max(10000).default(0)
     }).strict().parse(req.query);
     const scope = scopeSQL(ctx, "reviews_moderate", "r");
@@ -335,15 +336,28 @@ export function mountReviewModeration({ add, need, scopeSQL }) {
     if (input.providerId) {
       where.push("r.provider_id=?"); values.push(input.providerId);
     }
-    const rows = await query(
+    const load = (offset,limit) => query(
       `SELECT r.*,l.name AS location,p.name AS provider
        FROM public_review_submissions r
        JOIN locations l ON l.id=r.location_id
        JOIN providers p ON p.id=r.provider_id
        WHERE ${where.join(" AND ")}
-       ORDER BY r.created_at DESC,r.id DESC LIMIT 51 OFFSET ?`,
-      [...values, input.offset], connection
+       ORDER BY r.created_at DESC,r.id DESC LIMIT ? OFFSET ?`,
+      [...values, limit, offset], connection
     );
+    let rows;
+    if(input.rating){
+      rows=[];let scanned=0,matched=0;
+      scan:for(;;){
+        const batch=await load(scanned,250);
+        for(const row of batch){
+          if(decrypt(row.submission_enc).rating!==input.rating)continue;
+          if(matched++<input.offset)continue;
+          rows.push(row);if(rows.length===51)break scan;
+        }
+        if(batch.length<250)break;scanned+=250;
+      }
+    }else rows=await load(input.offset,51);
     return {
       items: rows.slice(0, 50).map(row => {
         const raw = publicFields.parse(decrypt(row.submission_enc));

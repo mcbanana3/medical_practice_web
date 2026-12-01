@@ -1,5 +1,6 @@
-import { workspaceHome } from "../../shared/staff-permissions.js";
-import { Dashboard, PatientDirectory, PracticeDetails } from "./Dashboard.jsx";
+import PatientBlacklist from "./PatientBlacklist.jsx";
+import { isAdministrator } from "../../shared/staff-permissions.js";
+import { Dashboard, AdminDashboard, PatientDirectory } from "./Dashboard.jsx";
 import WorkspaceShell from "./WorkspaceShell.jsx";
 import ReviewModeration from "./ReviewModeration.jsx";
 import {
@@ -191,26 +192,31 @@ function Account() {
 
 export function StaffRoutes() {
     const { basePath, can } = useStaff();
-    const { search } = useLocation();
+    const { search, pathname } = useLocation();
+    const operational = /^\/admin\/(appointments|calendar|requests|patients|reviews)(?:\/|$)/.test(pathname);
+    const administrative = /^\/staff\/(availability|practice|audit|access)(?:\/|$)/.test(pathname);
+    if (basePath === "/admin" && operational) return <Navigate replace to={pathname.replace(/^\/admin/,"/staff")+search}/>;
+    if (basePath === "/staff" && administrative && can("access")) return <Navigate replace to={pathname.replace(/^\/staff/,"/admin")+search}/>;
     return <Routes>
-      <Route path={basePath} element={<Dashboard />} />
+      <Route path={basePath} element={basePath === "/admin" ? <AdminDashboard /> : <Dashboard />} />
       <Route path={basePath + "/appointments"} element={<Gate permission="read"><Queue key={search} /></Gate>} />
       <Route path={basePath + "/calendar"} element={<Gate permission="read"><Queue calendar /></Gate>} />
       <Route path={basePath + "/requests/:ref"} element={<Gate permission="read"><RequestDetail /></Gate>} />
       <Route path={basePath + "/patients"} element={<Gate permission="access"><PatientDirectory /></Gate>} />
       <Route path={basePath + "/availability"} element={<Gate permission="availability"><Availability /></Gate>} />
-      <Route path={basePath + "/practice"} element={<Gate permission="settings"><PracticeDetails /></Gate>} />
+      <Route path={basePath + "/practice"} element={<Gate permission="settings"><Navigate replace to={basePath + "/availability"} /></Gate>} />
       <Route path={basePath + "/audit"} element={<Gate permission="audit"><Audit /></Gate>} />
       <Route path={basePath + "/access"} element={<Gate permission="access"><LocalAccess /></Gate>} />
       <Route path={basePath + "/reviews"} element={<Gate permission="reviews_moderate"><ReviewModeration /></Gate>} />
+      {basePath === "/admin" && <Route path="/admin/blacklist" element={<Gate permission="access"><PatientBlacklist/></Gate>}/> }
       <Route path={basePath + "/account"} element={<><Account /><LocalAccount /></>} />
       <Route path="*" element={<section><h1>Page unavailable</h1><p>Your account does not have access to this page.</p><Link to={basePath}>Return to your dashboard</Link></section>} />
     </Routes>;
 }
 
 function Workspace({ session, endSession }) {
-    const basePath = workspaceHome(session);
     const location = useLocation();
+    const basePath = location.pathname.startsWith("/admin") && isAdministrator(session) ? "/admin" : "/staff";
     const state = useResource("/options");
     const [logout, setLogout] = useState(false);
 
@@ -239,9 +245,7 @@ function Workspace({ session, endSession }) {
                     Do not use shared staff identities.
                 </p>
 
-                {basePath === "/admin" && /^\/staff(?:\/|$)/.test(location.pathname)
-                  ? <Navigate replace to={location.pathname.replace(/^\/staff/, "/admin")} />
-                  : <StaffRoutes />}
+                <StaffRoutes />
 
                 </WorkspaceShell>
 
@@ -399,13 +403,11 @@ export default function StaffApp() {
 
   let content;
 
-    if (location.pathname === "/admin/login") {
-    content = <Navigate replace to="/staff/login" />;
-  } else if (isLocalAuthPath(location.pathname)) {
+    if (isLocalAuthPath(location.pathname)) {
     content = <LocalAuthPage
       key={location.pathname}
       signedIn={Boolean(session?.configured) && !shield && !error}
-      home={workspaceHome(session)}
+      home={location.pathname.startsWith("/admin") && isAdministrator(session) ? "/admin" : "/staff"}
       onLogin={async () => {
         setLoading(true);
         const verified = await checkSession(false, true);
@@ -432,7 +434,7 @@ export default function StaffApp() {
             </section>
         );
     } else if (!session) {
-      content = <Navigate replace to="/staff/login" />;
+      content = <Navigate replace to={location.pathname.startsWith("/admin")?"/admin/login":"/staff/login"} />;
     } else {
       content = <Workspace session={session} endSession={endSession} />;
     }

@@ -1,3 +1,4 @@
+import { bookingSettings } from "./booking-settings.mjs";
 import { DateTime } from "luxon";
 import { config } from "./config.mjs";
 import { pool, query, SafeError } from "./db.mjs";
@@ -15,7 +16,8 @@ export async function databaseNow(connection = pool) {
 }
 
 export async function bookingOptions(connection = pool) {
-  return query(
+  const settings=await bookingSettings(connection);
+  const rows=await query(
     `SELECT
        b.location_id AS locationId,
        l.name AS locationName,
@@ -23,7 +25,7 @@ export async function bookingOptions(connection = pool) {
        p.name AS providerName,
        b.type_id AS typeId,
        t.name AS typeName,
-       30 AS durationMinutes,
+       ? AS durationMinutes,
        b.is_demo AS demo
      FROM booking_options b
      JOIN locations l ON l.id=b.location_id
@@ -35,9 +37,10 @@ export async function bookingOptions(connection = pool) {
          OR (0=1 AND ?=1)
        )
      ORDER BY l.id, t.id, p.id`,
-    [config.fixtures ? 1 : 0],
+    [settings.appointmentMinutes, config.fixtures ? 1 : 0],
     connection
   );
+  return rows.map(row=>({...row,horizonDays:settings.horizonDays}));
 }
 
 export async function findOption(input, connection = pool) {
@@ -145,7 +148,8 @@ export async function slotsFor(
   option,
   date,
   now,
-  connection = pool
+  connection = pool,
+  controls = {}
 ) {
   const localNow = now.setZone(config.zone);
   const day = DateTime.fromISO(date, {
@@ -157,7 +161,7 @@ export async function slotsFor(
     day.toISODate() !== date ||
     date < localNow.toISODate() ||
     date > localNow.plus({
-      days: config.horizonDays
+      days: option.horizonDays ?? (await bookingSettings(connection)).horizonDays
     }).toISODate()
   ) {
     throw new SafeError(
@@ -231,6 +235,10 @@ export async function slotsFor(
     connection
   );
 
+  const [calendarDay]=await query("SELECT closed FROM doctor_calendar_days WHERE location_id=? AND provider_id=? AND local_date=?",[option.locationId,option.providerId,date],connection);
+  const blocks=await query("SELECT starts_at,ends_at FROM doctor_calendar_blocks WHERE location_id=? AND provider_id=? AND local_date=?",[option.locationId,option.providerId,date],connection);
+  if(calendarDay?.closed && !controls.includeUnavailable)return [];
+
   const minimum = now.plus({
     minutes: config.leadMinutes
   }).toMillis();
@@ -257,13 +265,15 @@ export async function slotsFor(
         item.ends_at.getTime() > start
       );
 
-      if (overlaps) continue;
+      const blocked=blocks.some(item=>item.starts_at.getTime()<end&&item.ends_at.getTime()>start);
+      if (!controls.includeUnavailable && (overlaps || blocked)) continue;
 
       const startsAt = slot.start.toUTC().toISO({
         suppressMilliseconds: true
       });
 
       available.set(startsAt, {
+        ...(controls.includeUnavailable?{blocked,occupied:overlaps}:{}),
         startsAt,
         endsAt: slot.end.toUTC().toISO({
           suppressMilliseconds: true

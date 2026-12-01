@@ -11,6 +11,9 @@ async function visit(dir) {
   else if(item.name.endsWith(".html")) {
    pages++;
    const html=await fs.readFile(file,"utf8");
+   const relative=path.relative(root,file).split(path.sep).join('/');
+   const route=relative==='404.html'?'/404':relative==='index.html'?'/':'/'+relative.replace(/\/index\.html$/,'');
+   assert.ok(html.includes('data-app-path="'+route+'"'),"Hydration route marker mismatch: "+file);
    for(const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
     const value=match[1].split(/[?#]/)[0];
     if(!value.startsWith("/")||value.startsWith("//"))continue;

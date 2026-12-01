@@ -1,3 +1,4 @@
+import { isAdministrator } from "../../shared/staff-permissions.js";
 import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { practice } from "../content.js";
@@ -35,12 +36,12 @@ export default function WorkspaceShell({children,onLogout}) {
     ["read","/calendar","Calendar","calendar"],
     ["access","/patients","Patients","patients"],
     ["reviews_moderate","/reviews","Reviews","reviews"],
-    ["availability","/availability","Availability","availability"],
-    ["settings","/practice","Practice","practice"],
+    ["availability","/availability","Booking calendar","availability"],
     ["access","/access","Team access","access"],
+    ...(admin?[["access","/blacklist","Patient blacklist","access"]]:[]),
     ["audit","/audit","Activity","audit"],
     [null,"/account","My account","account"]
-  ].filter(([permission])=>!permission||can(permission));
+  ].filter(([permission,path])=>(!permission||can(permission)) && (admin ? !["/appointments","/calendar","/patients","/reviews"].includes(path) : !["/availability","/practice","/access","/audit"].includes(path) || !isAdministrator(session)));
   const active=links.find(([,path])=>path && pathname.startsWith(basePath+path));
   const title=pathname.includes("/requests/")?"Appointment details":active?.[2] || "Overview";
   const initials=(session.name || "Team").trim().split(/\s+/).slice(0,2).map(part=>part[0]).join("");
@@ -48,6 +49,7 @@ export default function WorkspaceShell({children,onLogout}) {
     <aside className="workspace-sidebar"><div className="workspace-brand-row"><Link className="workspace-brand" to={basePath}><img className="workspace-practice-logo" src="/favicon.svg" alt="" aria-hidden="true" width="46" height="46"/><span>Harika Thummala<small>Internal Medicine</small></span></Link><button className="workspace-nav-toggle" aria-label={expanded?"Close navigation":"Open navigation"} aria-expanded={expanded} aria-controls="workspace-navigation" onClick={()=>setExpanded(value=>!value)}><WorkspaceIcon name="menu"/></button></div>
       <div className="workspace-role"><span/>{admin?"Doctor & administrator":"Practice staff"}</div>
       <nav id="workspace-navigation" className="workspace-nav" aria-label={admin?"Admin navigation":"Staff navigation"}><p>WORKSPACE</p>{links.map(([,path,label,icon])=><NavLink key={label} to={basePath+path} end={!path} onClick={()=>setExpanded(false)}><WorkspaceIcon name={icon}/><span>{label}</span><span className="workspace-nav-dot" aria-hidden="true"/></NavLink>)}</nav>
+      {isAdministrator(session) && <Link className="workspace-portal-switch" to={admin?"/staff":"/admin"} onClick={()=>setExpanded(false)}><WorkspaceIcon name={admin?"appointments":"access"}/>{admin?"Open staff workspace":"Open administration"}<WorkspaceIcon name="arrow"/></Link>}
       <div className="workspace-sidebar-footer"><WorkspaceIcon name="access"/><div><strong>Private practice workspace</strong><p>Use your own team account.</p><Link to="/">View practice website ↗</Link></div></div>
     </aside>
     <div className="workspace-body"><header className="workspace-topbar"><div className="workspace-breadcrumb"><span>{admin?"Admin portal":"Staff portal"}</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="workspace-user"><span className="workspace-user-avatar" aria-hidden="true">{initials}</span><div><strong>{session.name}</strong><small>{admin?"Administrator":"Practice team"}</small></div><button className="workspace-signout" onClick={onLogout} aria-label="Sign out"><WorkspaceIcon name="logout"/><span>Sign out</span></button></div></header>

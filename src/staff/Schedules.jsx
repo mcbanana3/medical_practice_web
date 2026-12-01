@@ -1,3 +1,5 @@
+import ActionDialog from "../components/ActionDialog.jsx";
+import BookingCalendar from "./BookingCalendar.jsx";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { post, params } from "./client.js";
@@ -213,6 +215,10 @@ export function Queue({ calendar = false }) {
 }
 
 export function Availability() {
+ return <><BookingCalendar/><details className="staff-panel doctor-advanced-hours"><summary>Change your regular weekly hours or special opening hours</summary><AdvancedAvailability/></details></>;
+}
+
+function AdvancedAvailability() {
   const { options, pairsFor, basePath } = useStaff();
   const pairs = pairsFor("availability");
   const [pair, setPair] = useState(pairs[0] ? pairKey(pairs[0]) : "");
@@ -240,14 +246,13 @@ export function Availability() {
       <h1>Availability and closures</h1>
       <p>
         Weekly changes apply immediately. The date range controls
-        date-specific overrides. Other locations and global closures
-        remain unchanged. Existing appointments are never automatically
+        date-specific overrides.  Existing appointments are never automatically
         cancelled or moved.
       </p>
       <div className="staff-grid">
-        <PairSelect pairs={pairs} value={pair} onChange={setPair} />
+        {pairs.length > 1 && <PairSelect pairs={pairs} value={pair} onChange={setPair} />}
         <label>
-          Override range from
+          Show special dates from
           <input type="date" required min={options.minDate}
             value={from} onChange={e => setFrom(e.target.value)} />
         </label>
@@ -257,7 +262,7 @@ export function Availability() {
             value={to} onChange={e => setTo(e.target.value)} />
         </label>
       </div>
-      {!scope && <p role="alert">Choose a permitted pair and valid date range.</p>}
+      {!scope && <p role="alert">Choose a valid date range.</p>}
       <p role="status">{message}</p>
       <Resource state={state}>{data => (
         <AvailabilityEditor
@@ -371,10 +376,9 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
     <>
       <form onSubmit={makePreview}>
         <fieldset disabled={busy}>
-          <legend>Recurring weekly intervals</legend>
+          <legend>Your regular working hours</legend>
           <p className="staff-help">
-            No rows for a weekday means no recurring availability.
-            Overnight intervals are not supported.
+            Add each day and the hours you see patients. Days without working hours are closed. Opening and closing times must fall on the same day.
           </p>
           {weekly.map((row, index) => (
             <div className="staff-edit-row" key={index}>
@@ -393,16 +397,14 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
             </div>
           ))}
           <button type="button" onClick={() => add("weekly")}>
-            Add weekly interval
+            Add working hours
           </button>
         </fieldset>
 
         <fieldset disabled={busy}>
-          <legend>Date-specific overrides</legend>
+          <legend>Closed days and special hours</legend>
           <p className="staff-help">
-            One opening interval or closure per date.
-            Only this pair’s overrides inside {scope.from} through{" "}
-            {scope.to} are replaced.
+            Add a date when you are closed, or uncheck Closed to use different hours. Changes here apply only between {scope.from} and {scope.to}.
           </p>
           {exceptions.map((row, index) => (
             <div className="staff-edit-row" key={index}>
@@ -425,7 +427,7 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
             </div>
           ))}
           <button type="button" onClick={() => add("exceptions")}>
-            Add date override
+            Add a closed day or special hours
           </button>
         </fieldset>
 
@@ -437,7 +439,7 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
       <Problem error={error} reload={reload} />
 
       {preview && (
-        <section className="staff-panel">
+        <ActionDialog title="Review working hours changes" onClose={()=>setPreview(null)} busy={busy} size="wide"><section className="staff-panel">
           <h2>Review scheduling impact</h2>
           <p>
             Preview expires{" "}
@@ -486,15 +488,15 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
                   onChange={e => setAcknowledged(e.target.checked)} />
                 <span>
                   I reviewed the changes and conflicts. Saving changes
-                  availability only; existing appointments remain unchanged.
+                  availability. Newly affected patients will receive a reschedule-request email. Existing appointments stay reserved until rescheduled or cancelled.
                 </span>
               </label>
               <button disabled={!acknowledged || busy}>
                 {busy ? "Saving…" : "Save reviewed availability"}
               </button>
             </fieldset>
-          </form>
-        </section>
+          </form><Problem error={error} reload={reload}/>
+        </section></ActionDialog>
       )}
     </>
   );

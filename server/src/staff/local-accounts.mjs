@@ -1,3 +1,4 @@
+import { requireAdminSlot, adminCapacity } from "./admin-policy.mjs";
 import { z } from "zod";
 import { query, encrypt, decrypt, newId, audit } from "../db.mjs";
 import {
@@ -130,7 +131,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
 
   add("get", "/access", async (req, ctx, c) => {
     if (!can(ctx, "access")) fail("ACCESS_DENIED", "Access denied.", 403);
-    const q = z.object({ q: emailSchema.optional() }).strict().parse(req.query);
+    const q = z.object({ q: z.string().trim().max(100).optional(), offset:z.coerce.number().int().min(0).max(1000000).default(0) }).strict().parse(req.query);
     const scope = scopeSQL(ctx, "access", "g");
     const users = await query(
       `SELECT u.subject,u.display_name,u.enabled,l.email_enc,
@@ -138,12 +139,15 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
        FROM staff_users u JOIN staff_local_credentials l ON l.subject=u.subject
        WHERE u.issuer=?
          AND EXISTS(
-           SELECT 1 FROM staff_scopes g
+           SELECT 1 FROM (
+             SELECT subject,location_id,provider_id FROM staff_scopes
+             UNION SELECT subject,location_id,provider_id FROM staff_grants
+           ) g
            WHERE g.subject=u.subject AND (${scope.sql})
          )
-         ${q.q ? "AND l.email_hash=?" : ""}
-       ORDER BY u.display_name,u.subject LIMIT 201`,
-      [S.issuer, ...scope.params, ...(q.q ? [emailHash(q.q)] : [])], c
+         ${q.q ? "AND LOCATE(LOWER(?),LOWER(u.display_name))>0" : ""}
+       ORDER BY u.display_name,u.subject LIMIT 201 OFFSET ?`,
+      [S.issuer, ...scope.params, ...(q.q ? [q.q] : []), q.offset], c
     );
     const items = [];
     for (const user of users.slice(0, 200)) {
@@ -157,7 +161,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
         grants: assigned.filter(g => can(ctx, "access", g.locationId, g.providerId))
       });
     }
-    return { items, truncated: users.length > 200 };
+    return { items, truncated: users.length > 200, nextOffset: users.length > 200 ? q.offset + 200 : null, ...await adminCapacity(c) };
   });
 
   add("post", "/access/invite", async (req, ctx, c) => {
@@ -169,6 +173,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
     await fresh(c, ctx);
     need(ctx, "access", body.locationId, body.providerId);
     grantable(ctx, body.roles, body.locationId, body.providerId);
+    if (body.roles.includes("administrator")) await requireAdminSlot(c, body.subject || "");
     const [pair] = await query(
       "SELECT location_id FROM booking_options WHERE location_id=? AND provider_id=? LIMIT 1",
       [body.locationId, body.providerId], c
@@ -212,11 +217,13 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
     const user = await targetUser(c, ctx, body.subject);
     need(ctx, "access", body.locationId, body.providerId);
     grantable(ctx, body.roles, body.locationId, body.providerId);
+    if (body.roles.includes("administrator")) await requireAdminSlot(c, body.subject || "");
     const [pair] = await query(
       "SELECT location_id FROM booking_options WHERE location_id=? AND provider_id=? LIMIT 1",
       [body.locationId, body.providerId], c
     );
     if (!pair) fail("PAIR_UNAVAILABLE", "Choose an existing booking pair.");
+    if (user.is_doctor && !body.roles.includes("administrator")) fail("DOCTOR_ADMIN_REQUIRED","The doctor must retain administrator access.",403);
     if (!body.roles.includes("administrator")) {
       await protectAdministrator(c, user, body.locationId, body.providerId);
     }
@@ -257,6 +264,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
       const assigned = await grants(c, user.subject);
 
       if (action === "disable") {
+        if (user.is_doctor) fail("DOCTOR_ADMIN_REQUIRED","The doctor administrator account cannot be disabled here.",403);
         for (const g of assigned) {
           if (g.role === "administrator") {
             await protectAdministrator(c, user, g.locationId, g.providerId);

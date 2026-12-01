@@ -1,3 +1,4 @@
+import ActionDialog from "./ActionDialog.jsx";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -10,6 +11,7 @@ import { post, request } from "../auth/client.js";
 import "../patient-details.css";
 
 const statusLabels = {
+  manual_review: "Manual review — no time reserved",
   pending: "Requested — pending staff approval",
   approved: "Approved — confirmed",
   declined: "Declined",
@@ -121,6 +123,7 @@ export default function PatientAppointmentDetail({
     const controller = new AbortController();
 
     setSlotLoading(true);
+    setError("");
     setSlots([]);
     setSelected("");
 
@@ -281,7 +284,7 @@ export default function PatientAppointmentDetail({
   return (
     <div className="patient-details">
       <Notice title={statusLabels[data.status] || data.status}>
-        {data.status === "pending"
+        {data.status === "manual_review" ? "Your request needs manual review. No appointment time is reserved. Contact the practice before making travel plans." : data.status === "pending"
           ? "This request is not a confirmed appointment."
           : data.status === "expired" ? "This request was not approved before its approval window closed. Contact the practice to arrange another time." : "Review the current status before making changes."}
       </Notice>
@@ -373,6 +376,8 @@ export default function PatientAppointmentDetail({
         </div>
       )}
 
+      {mode && <ActionDialog title={mode === "cancel"?"Cancel this appointment?":"Request another time"} onClose={()=>setMode("")} busy={busy} size={mode === "reschedule"?"wide":"medium"}>
+      {error && <p className="portal-feedback" role="alert">{error}</p>}
       {mode === "cancel" && data.canCancel && (
         <form className="patient-action-panel" onSubmit={cancel}>
           <h2>Cancel this appointment or request?</h2>
@@ -520,6 +525,8 @@ export default function PatientAppointmentDetail({
           </div>
         </form>
       )}
+
+      </ActionDialog>}
 
       <div className="inline-links">
         <Link to="/portal/appointments">

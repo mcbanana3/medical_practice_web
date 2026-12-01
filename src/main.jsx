@@ -12,6 +12,7 @@ import "./styles.css";
 import "./visual-refresh.css";
 
 import App from "./App.jsx";
+import "./frontend-polish.css";
 const StaffApp = React.lazy(() => import("./staff/StaffApp.jsx"));
 
 function Root() {
@@ -35,7 +36,10 @@ const application = (
 const privateStaffRoute =
   /^\/(?:staff|admin)(?:\/|$)/.test(window.location.pathname);
 
-if (!privateStaffRoute && container.querySelector("[data-app]")) {
+const prerendered=container.querySelector("[data-app]");
+// An SPA fallback may contain HTML for another route. Hydrate only matching HTML.
+const matchingPrerender=prerendered?.getAttribute("data-app-path") === window.location.pathname;
+if (!privateStaffRoute && matchingPrerender) {
   hydrateRoot(container, application);
 } else {
   container.replaceChildren();

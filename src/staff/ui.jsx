@@ -1,3 +1,4 @@
+import ActionDialog from "../components/ActionDialog.jsx";
 import {
   createContext, useCallback, useContext,
   useEffect, useId, useRef, useState
@@ -125,28 +126,13 @@ export function Confirm({
   title, children, onConfirm, onCancel, reload,
   acknowledgement = "I reviewed the consequences and confirm this action."
 }) {
-  const dialog = useRef(null);
-  const titleId = useId();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      onCancel={event => {
-        event.preventDefault();
-        if (!sending.current) onCancel();
-      }}
-    >
-      <form onSubmit={async event => {
+    <ActionDialog title={title} onClose={onCancel} busy={busy}>
+      {({close})=><form onSubmit={async event => {
         event.preventDefault();
         if (sending.current) return;
         const form = new FormData(event.currentTarget);
@@ -156,7 +142,7 @@ export function Confirm({
 
         try {
           await onConfirm(form);
-          onCancel();
+          close();
         } catch (failure) {
           setError(failure);
         } finally {
@@ -164,7 +150,7 @@ export function Confirm({
           setBusy(false);
         }
       }}>
-        <h2 id={titleId}>{title}</h2>
+
         {children}
         <label className="staff-check">
           <input type="checkbox" required disabled={busy} />
@@ -178,12 +164,12 @@ export function Confirm({
           <button disabled={busy}>
             {busy ? "Working…" : "Confirm"}
           </button>
-          <button type="button" disabled={busy} onClick={onCancel}>
+          <button type="button" disabled={busy} onClick={close}>
             Go back
           </button>
         </div>
-      </form>
-    </dialog>
+      </form>}
+    </ActionDialog>
   );
 }
 
@@ -236,14 +222,16 @@ export function AppointmentTable({ items, zone }) {
 
 export function Value({ value }) {
   if (value == null || value === "") return "Not recorded";
-  if (Array.isArray(value)) return value.join(", ");
+  if (Array.isArray(value)) return value.some(item=>item&&typeof item==="object")
+    ? <ul className="staff-value-list">{value.map((item,index)=><li key={index}><Value value={item}/></li>)}</ul>
+    : value.join(", ");
   if (typeof value !== "object") return String(value);
 
   return (
     <dl className="staff-facts">
       {Object.entries(value).map(([key, item]) => (
         <div key={key}>
-          <dt>{key}</dt>
+          <dt>{key.replace(/([a-z])([A-Z])/g,"$1 $2").replaceAll("_"," ")}</dt>
           <dd><Value value={item} /></dd>
         </div>
       ))}

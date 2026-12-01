@@ -96,6 +96,9 @@ export function createMailTransport() {
 
 export function renderMessage(payload, currentStatus) {
   const messages = {
+    manual_review_cancelled: ["Manual-review request withdrawn", "Your manual-review request was withdrawn. No appointment time had been reserved."],
+    manual_review_declined: ["Appointment request declined", "The practice could not approve your manual-review request. No appointment time had been reserved. Please contact "+config.support+" if you need assistance."],
+    manual_review_requested: ["Appointment request received — manual review required", "Your request was received and requires a manual review by the practice. No appointment time has been reserved. Please wait for the practice to contact you or call "+config.support+" before making plans to attend."],
     requested: ["Appointment request received", "Your request was received. It was pending staff approval at submission; this email is not an appointment confirmation."],
     approved: ["Appointment approved", "Staff approved your appointment at the time of this update."],
     declined: ["Appointment request declined", "The practice could not approve this request. Its reserved time has been released. You may request another available time."],
@@ -108,12 +111,13 @@ export function renderMessage(payload, currentStatus) {
     reschedule_cancelled: ["Reschedule request cancelled", "The replacement request was cancelled and its time was released. Cancelling only a replacement leaves the original unchanged; cancelling the original also cancels its pending replacement."],
     reschedule_closed: ["Reschedule closed: original retained", "A replacement request was closed. Your original appointment remains active with its existing status."],
     note_added: ["An appointment update is available", "The practice added a note to your appointment. Sign in to your patient portal to read it. The note itself is not included in this email."],
+    availability_changed: ["Please reschedule your appointment", "The doctor is no longer available at your appointment time. Please sign in to your patient portal to request another available time, or call the practice at "+config.support+" for help. Your existing appointment has not been moved or cancelled automatically. Please contact the practice before travelling."],
     expired: ["Appointment request expired", "This request was not approved before its approval window closed and is now expired. It is not a confirmed appointment. Contact the practice if you still need an appointment."]
   };
   const [subject, message] = messages[payload.event] || ["Appointment update", "An appointment record was updated."];
   const admin = payload.recipient === "admin";
-  return emailContent(admin ? "Practice notification: " + subject : subject, [
-    admin ? "An appointment action was recorded. Review the authorized staff workspace for patient contact details and any required follow-up." : message,
+  return emailContent(admin && payload.event === "manual_review_requested" ? "Suspicious activity detected — blacklisted contact matched" : admin ? "Practice notification: " + subject : subject, [
+    admin && payload.event === "manual_review_requested" ? "A new appointment request matched an active patient blacklist entry. This is a contact match requiring human review, not proof of wrongdoing. No slot was reserved. Open Admin → Patient blacklist to review the request." : admin ? "An appointment action was recorded. Review the authorized staff workspace for patient contact details and any required follow-up." : message,
     payload.occurredAt ? "Action recorded: " + emailTime(payload.occurredAt) : "",
     "Request reference: " + payload.reference,
     payload.originalReference ? "Original request reference: " + payload.originalReference : "",
@@ -124,7 +128,7 @@ export function renderMessage(payload, currentStatus) {
     currentStatus ? "Status when this email was prepared: " + currentStatus.replaceAll("_", " ") + "." : "",
     "This email records an action. Later changes may have occurred; check the current status before travelling.",
     !admin ? "Guests can call the practice for status updates. Creating an account does not automatically link a guest request." : ""
-  ], {label:admin ? "Open staff workspace" : "Open patient portal",url:config.origin+(admin ? "/staff" : "/portal")});
+  ], {label:admin ? (payload.event === "manual_review_requested" ? "Review flagged request" : "Open staff workspace") : "Open patient portal",url:config.origin+(admin ? (payload.event === "manual_review_requested" ? "/admin/blacklist" : "/staff") : "/portal")});
 }
 
 export async function deliverOne(transport) {

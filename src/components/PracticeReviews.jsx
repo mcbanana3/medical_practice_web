@@ -2,6 +2,7 @@ import {
   useCallback, useEffect, useId, useRef, useState
 } from "react";
 import Recaptcha from "./Recaptcha.jsx";
+import Icon from "./Icon.jsx";
 import "./reviews-live.css";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -43,9 +44,9 @@ async function request(path = "", body, externalSignal) {
   }
 }
 
-function ErrorMessage({ error }) {
+function ErrorMessage({ error, focus = true }) {
   const ref = useRef(null);
-  useEffect(() => { if (error) ref.current?.focus(); }, [error]);
+  useEffect(() => { if (error && focus) ref.current?.focus(); }, [error, focus]);
   return error ? (
     <div className="reviews-live-error" role="alert" tabIndex={-1} ref={ref}>
       {error.message || String(error)}
@@ -95,17 +96,18 @@ export function PublishedReviews({ limit = 12, paginated = true }) {
   }, []);
 
   return (
-    <div className="live-reviews" aria-busy={loading}>
+    <div className={`live-reviews${paginated ? "" : " live-reviews--preview"}`} aria-busy={loading}>
       <div className="reviews-live-toolbar">
         <p className="help">Feedback shared by our community</p>
  {paginated && <label className="review-sort">Sort by<select value={sort} onChange={e => { setSort(e.target.value); setOffset(0); }}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="highest">Highest rated</option><option value="lowest">Lowest rated</option></select></label>}
-        <button type="button" disabled={loading}
-          onClick={() => setRevision(value => value + 1)}>
-          Refresh reviews
-        </button>
+        {paginated && <nav className="review-pagination" aria-label="Review pages">
+          <button type="button" aria-label="Previous page of reviews" disabled={loading || offset === 0} onClick={() => setOffset(value => Math.max(0, value - size))}><span className="review-previous-arrow"><Icon /></span></button>
+          <span aria-live="polite">Page {Math.floor(offset / size) + 1}</span>
+          <button type="button" aria-label="Next page of reviews" disabled={loading || error || data.nextOffset == null} onClick={() => setOffset(data.nextOffset)}><Icon /></button>
+        </nav>}
       </div>
-      <p role="status">{loading ? "Loading approved reviews…" : ""}</p>
-      <ErrorMessage error={error} />
+      <p className="reviews-loading-status" role="status">{loading ? "Loading reviews…" : ""}</p>
+      <ErrorMessage error={error} focus={false} />
       {!error && (
         <>
           {!loading && !data.items.length && (
@@ -119,23 +121,9 @@ export function PublishedReviews({ limit = 12, paginated = true }) {
                 <header className="review-card-top"><span className="review-avatar" aria-hidden="true">{review.displayName.trim().slice(0,1).toUpperCase()}</span><div className="review-identity"><strong>{review.displayName}</strong><time dateTime={review.createdAt || review.approvedAt}>{new Intl.DateTimeFormat("en-US", {month:"long",day:"numeric",year:"numeric",timeZone:"America/Chicago"}).format(new Date(review.createdAt || review.approvedAt))}</time></div></header>
                 {review.rating !== null ? <Stars rating={review.rating} /> : <span className="help">No rating provided</span>}
                 <blockquote><p>{review.text}</p></blockquote>
-                <footer className="review-card-footer"><span className="review-published-badge">Administrator approved</span><span className="help">Website review</span></footer>
               </article>
             ))}
           </div>
-          {paginated && (
-            <div className="reviews-live-toolbar">
-              <button disabled={loading || offset === 0}
-                onClick={() => setOffset(value => Math.max(0, value - size))}>
-                Previous
-              </button>
-              <span>Page {Math.floor(offset / size) + 1}</span>
-              <button disabled={loading || data.nextOffset == null}
-                onClick={() => setOffset(data.nextOffset)}>
-                Next
-              </button>
-            </div>
-          )}
         </>
       )}
     </div>
@@ -217,6 +205,10 @@ export function ReviewForm() {
             event.preventDefault();
             const form = event.currentTarget;
             const fields = Object.fromEntries(new FormData(form));
+            if (!String(fields.displayName || "").trim()) {
+              setError(new Error("Please enter a public display name."));
+              return;
+            }
             const selected = pairs.length === 1 ? pairs[0] : null;
             if (!selected || !token || busy || !rating) return;
             setBusy(true);
@@ -227,7 +219,7 @@ export function ReviewForm() {
                 idempotencyKey: submissionKey.current,
                 locationId: Number(selected.locationId),
                 providerId: Number(selected.providerId),
-                displayName: fields.displayName || "",
+                displayName: fields.displayName.trim(),
                 text: fields.text,
                 rating,
                 publicationConsent: true,
@@ -246,8 +238,8 @@ export function ReviewForm() {
           }}>
             <fieldset disabled={busy}>
               <legend>Review details</legend>
-              <label htmlFor={prefix + "-name"}>Public display name — optional</label>
-              <input id={prefix + "-name"} name="displayName" maxLength={80}
+              <label htmlFor={prefix + "-name"}>Public display name (required)</label>
+              <input id={prefix + "-name"} name="displayName" required pattern=".*\S.*" maxLength={80}
                 autoComplete="off" />
               <fieldset className="review-rating-picker"><legend>Your rating (required)</legend><div className="review-rating-options">{[1,2,3,4,5].map(n => <label key={n} className={n <= rating ? "is-filled" : ""}><input type="radio" name="rating" value={n} required checked={rating === n} onChange={() => setRating(n)} /><span aria-hidden="true">&#9733;</span><span className="sr-only">{n} {n === 1 ? "star" : "stars"}</span></label>)}</div><p className="help" aria-live="polite">{rating ? `${rating} out of 5 stars` : "Select a star to rate your experience"}</p></fieldset>
               <label htmlFor={prefix + "-text"}>Your review</label>

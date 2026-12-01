@@ -1,3 +1,4 @@
+import ActionDialog from "./ActionDialog.jsx";
 import { useEffect, useRef, useState } from "react";
 
 import Button from "./Button.jsx";
@@ -46,6 +47,7 @@ export default function PatientProfile() {
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmAction,setConfirmAction]=useState("");
   const [reload, setReload] = useState(0);
 
   const [error, setError] = useState("");
@@ -154,6 +156,7 @@ export default function PatientProfile() {
       setUpdatedAt(new Date().toISOString());
       await auth.refresh();
       setMessage(result.message);
+      setConfirmAction("");
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -243,7 +246,7 @@ export default function PatientProfile() {
           )}
 
           <p className="help" role="status">{dirty ? "You have unsaved changes." : updatedAt ? `Last saved: ${new Date(updatedAt).toLocaleString()}` : "Complete any details you would like to share."}</p>
-          <form onSubmit={save}>
+          <form onSubmit={event=>{event.preventDefault();setError("");setConfirmAction("save");}}>
             <fieldset disabled={busy || !editable}>
               <legend>General and contact information</legend>
 
@@ -315,9 +318,7 @@ export default function PatientProfile() {
                 variant="outline"
                 disabled={busy}
                 onClick={() => {
-                  if (dirty && !window.confirm("Discard unsaved profile changes and reload the saved profile?")) return;
-                  setMessage("");
-                  setReload((value) => value + 1);
+                  setConfirmAction("reload");
                 }}
               >
                 Reload saved profile
@@ -330,6 +331,7 @@ export default function PatientProfile() {
           </form>
         </>
       )}
+      {confirmAction&&<ActionDialog title={confirmAction==="save"?"Save your profile updates?":"Reload your saved profile?"} onClose={()=>setConfirmAction("")} busy={busy}><p>{confirmAction==="save"?"Your updated details will be saved to your patient profile. Existing appointment contact details stay unchanged.":"Unsaved profile edits will be replaced by your last saved details."}</p>{error&&<p role="alert" className="portal-feedback">{error}</p>}<div className="button-row"><Button type="button" disabled={busy} onClick={()=>{if(confirmAction==="save")save({preventDefault(){}});else{setConfirmAction("");setMessage("");setReload(value=>value+1);}}}>{busy?"Saving…":confirmAction==="save"?"Save my updates":"Reload saved details"}</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>setConfirmAction("")}>Go back</Button></div></ActionDialog>}
     </div>
   );
 }
