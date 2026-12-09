@@ -127,17 +127,18 @@ if (config.oidcJwks && new URL(config.oidcJwks).protocol !== "https:") {
 }
 
 if (production) {
-  if (
-    config.fixtures ||
-    !config.practiceVerified ||
-    !config.identityApproved ||
-    !config.db.tls ||
-    !config.origin.startsWith("https:") ||
-    config.support.includes("[PLACEHOLDER:") ||
-    config.emailFrom.endsWith(".test") ||
-    config.adminEmail.endsWith(".test") ||
-    config.captchaHosts.some((host) => ["localhost", "127.0.0.1"].includes(host))
-  ) {
-    throw new Error("Production configuration requires verified, non-fixture settings");
+  const invalid = [
+    [config.fixtures, "DEV_FIXTURES must be false"],
+    [!config.practiceVerified, "PRACTICE_CONFIG_VERIFIED must confirm verified practice settings"],
+    [!config.identityApproved, "MINIMUM_IDENTITY_FIELDS_APPROVED must confirm approved identity fields"],
+    [!config.db.tls, "DB_TLS must be true"],
+    [!config.origin.startsWith("https:"), "FRONTEND_ORIGIN must use HTTPS"],
+    [config.support.includes("[PLACEHOLDER:"), "PUBLIC_SUPPORT_CONTACT contains placeholder content"],
+    [config.emailFrom.endsWith(".test"), "EMAIL_FROM must not use a .test domain"],
+    [config.adminEmail.endsWith(".test"), "ADMIN_NOTIFICATION_EMAIL must not use a .test domain"],
+    [config.captchaHosts.some(host => ["localhost", "127.0.0.1"].includes(host)), "RECAPTCHA_ALLOWED_HOSTS must not contain localhost or 127.0.0.1"]
+  ].filter(([failed])=>failed).map(([,message])=>message);
+  if (invalid.length) {
+    throw new Error("Production configuration invalid: " + invalid.join("; "));
   }
 }
