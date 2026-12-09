@@ -43,6 +43,12 @@ function email(name) {
 
 const environment = required("NODE_ENV");
 const production = environment === "production";
+const mailProvider = process.env.MAIL_PROVIDER?.trim() || "smtp";
+if (!["smtp", "mailtrap-sandbox"].includes(mailProvider)) {
+  throw new Error("MAIL_PROVIDER must be smtp or mailtrap-sandbox");
+}
+const mailtrapInboxId = mailProvider === "mailtrap-sandbox" ? required("MAILTRAP_INBOX_ID") : "";
+if (mailtrapInboxId && !/^\d+$/.test(mailtrapInboxId)) throw new Error("Invalid MAILTRAP_INBOX_ID");
 const zone = required("CLINIC_TIME_ZONE");
 
 if (!DateTime.now().setZone(zone).isValid) {
@@ -88,7 +94,10 @@ export const config = {
   captchaHosts: required("RECAPTCHA_ALLOWED_HOSTS")
     .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean),
 
-  smtpUrl: required("SMTP_URL"),
+  mailProvider,
+  smtpUrl: mailProvider === "smtp" ? required("SMTP_URL") : "",
+  mailtrapToken: mailProvider === "mailtrap-sandbox" ? required("MAILTRAP_API_TOKEN") : "",
+  mailtrapInboxId,
   emailFrom: email("EMAIL_FROM"),
   adminEmail: email("ADMIN_NOTIFICATION_EMAIL"),
   messageDomain: required("MESSAGE_ID_DOMAIN"),

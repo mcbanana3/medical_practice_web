@@ -1,5 +1,6 @@
 import { emailContent, emailTime } from "./email-content.mjs";
 import nodemailer from "nodemailer";
+import {createMailtrapTransport} from "./mailtrap-transport.mjs";
 import { config } from "./config.mjs";
 
 import {
@@ -67,6 +68,9 @@ export async function enqueueNotifications(
 }
 
 export function createMailTransport() {
+  if (config.mailProvider === "mailtrap-sandbox") {
+    return createMailtrapTransport({apiToken:config.mailtrapToken,inboxId:config.mailtrapInboxId});
+  }
   const url = new URL(config.smtpUrl);
 
   if (!["smtp:", "smtps:"].includes(url.protocol)) {
