@@ -129,6 +129,11 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
     return { message: "Display name saved. The header updates on the next session check." };
   });
 
+  add("get", "/access/summary", async (req, ctx, c) => {
+    if (!can(ctx, "access")) fail("ACCESS_DENIED", "Access denied.", 403);
+    return adminCapacity(c);
+  });
+
   add("get", "/access", async (req, ctx, c) => {
     if (!can(ctx, "access")) fail("ACCESS_DENIED", "Access denied.", 403);
     const q = z.object({ q: z.string().trim().max(100).optional(), offset:z.coerce.number().int().min(0).max(1000000).default(0) }).strict().parse(req.query);
@@ -149,18 +154,33 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
        ORDER BY u.display_name,u.subject LIMIT 201 OFFSET ?`,
       [S.issuer, ...scope.params, ...(q.q ? [q.q] : []), q.offset], c
     );
-    const items = [];
-    for (const user of users.slice(0, 200)) {
-      const assigned = await grants(c, user.subject);
-      items.push({
+    const page=users.slice(0,200), assignedBySubject=new Map(), pairsBySubject=new Map();
+    if(page.length){
+      const subjects=page.map(user=>user.subject), placeholders=subjects.map(()=>"?").join(",");
+      const assignedRows=await query(`SELECT subject,location_id AS locationId,provider_id AS providerId,role FROM staff_grants WHERE subject IN (${placeholders})`,subjects,c);
+      // Include every owned pair, even outside the viewer's scope, before
+      // deciding manageability. Returned grants remain filtered to that scope.
+      const pairs=await query(`SELECT subject,location_id AS locationId,provider_id AS providerId FROM staff_scopes WHERE subject IN (${placeholders}) UNION SELECT subject,location_id AS locationId,provider_id AS providerId FROM staff_grants WHERE subject IN (${placeholders})`,[...subjects,...subjects],c);
+      for(const row of assignedRows){
+        if(!assignedBySubject.has(row.subject))assignedBySubject.set(row.subject,[]);
+        assignedBySubject.get(row.subject).push({locationId:row.locationId,providerId:row.providerId,role:row.role});
+      }
+      for(const row of pairs){
+        if(!pairsBySubject.has(row.subject))pairsBySubject.set(row.subject,[]);
+        pairsBySubject.get(row.subject).push(row);
+      }
+    }
+    const items=page.map(user=>{
+      const assigned=assignedBySubject.get(user.subject)||[], pairs=pairsBySubject.get(user.subject)||[];
+      return {
         subject: user.subject, displayName: user.display_name,
         email: decrypt(user.email_enc).email,
         enabled: Boolean(user.enabled), pending: Boolean(user.pending),
         isDoctor: Boolean(user.is_doctor),
-        manageable: await manageable(c, ctx, user.subject),
+        manageable: pairs.length>0 && pairs.every(p=>can(ctx,"access",p.locationId,p.providerId)),
         grants: assigned.filter(g => can(ctx, "access", g.locationId, g.providerId))
-      });
-    }
+      };
+    });
     return { items, truncated: users.length > 200, nextOffset: users.length > 200 ? q.offset + 200 : null, ...await adminCapacity(c) };
   });
 

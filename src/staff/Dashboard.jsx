@@ -51,7 +51,7 @@ export function Dashboard() {
 
 export function AdminDashboard() {
  const {basePath,session}=useStaff();
- const access=useResource("/access");
+ const access=useResource("/access/summary");
  const settings=useResource("/practice");
  return <section className="workspace-dashboard admin-dashboard"><div className="workspace-welcome"><div><p className="staff-eyebrow">Doctor & administrator</p><h1>Practice administration</h1><p className="staff-dashboard-copy">Welcome, {session.name}. Manage team access, practice settings, and account activity here. Appointments, patients, and reviews are in your staff workspace.</p></div><Link className="workspace-refresh" to="/staff">Open staff workspace →</Link></div>
  <Resource state={settings}>{data=><BookingSettingsPanel key={data.version} data={data} reload={settings.reload}/>}</Resource>

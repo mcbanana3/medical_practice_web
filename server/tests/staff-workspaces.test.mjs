@@ -78,6 +78,8 @@ test("shared login returns saved roles; anonymous and staff access cannot reach 
 });
 test("administrator sees unbooked patient profiles and medical data",async()=>{
   const admin=new Client();const session=await admin.login(identities[0]);assert.equal(workspaceHome(session),"/admin");
+  const summary=await admin.call("/access/summary");assert.equal(summary.status,200);assert.ok(summary.data.adminCount>=1);assert.equal(summary.data.items,undefined);
+  const staffSummary=new Client();await staffSummary.login(identities[1]);assert.equal((await staffSummary.call("/access/summary")).status,403);
   const all=await admin.call("/directory");assert.equal(all.status,200);assert.ok(all.data.items.some(item=>item.reference===patientId));
   const name=await admin.call("/directory?q=Synthetic%20unbooked");assert.equal(name.status,200);assert.ok(name.data.items.some(item=>item.reference===patientId));
   const directory=await admin.call("/directory?q="+patientId);assert.equal(directory.status,200);assert.equal(directory.data.items[0].reference,patientId);
