@@ -53,6 +53,29 @@ Sign in again on the demo domain; browser cookies are not transferred.
 
 ## 3. Configure hosted demo email
 
+Railway disables outbound SMTP on Free, Trial and Hobby plans. Use the included
+Mailtrap Sandbox HTTPS transport on these plans, not an SMTP connection:
+
+```text
+MAIL_PROVIDER=mailtrap-sandbox
+MAILTRAP_API_TOKEN=<sandbox API token, entered only in Railway>
+MAILTRAP_INBOX_ID=<numeric sandbox ID>
+```
+
+Create a free Mailtrap Email Sandbox, select its API integration, and obtain the
+token and sandbox ID. No SMTP_URL is required for this provider. Keep EMAIL_FROM,
+ADMIN_NOTIFICATION_EMAIL and MESSAGE_ID_DOMAIN configured. Remove any old
+EMAIL_ENABLED variable; delivery is no longer optional. Configure the provider
+variables identically on the API and both workers. Messages appear in Mailtrap's
+test inbox, not in the recipient's real email account. The free plan has quotas;
+review the current plan and existing queued demo mail before starting workers.
+
+References: [Railway outbound networking](https://docs.railway.com/networking/outbound-networking),
+[Mailtrap Sandbox API](https://docs.mailtrap.io/api-docs/email-sandbox),
+[Mailtrap free-plan limits](https://mailtrap.io/pricing/?tab=email-sandbox).
+
+The following SMTP instructions apply only to a host/plan permitting SMTP:
+
 The Mailpit running on your PC cannot be reached by a cloud worker. For the
 online demo, use a hosted SMTP testing inbox and copy its SMTP connection details
 into `SMTP_URL`. Choose an endpoint supporting authenticated STARTTLS or SMTPS
