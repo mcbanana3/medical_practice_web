@@ -20,6 +20,21 @@ test('delayed event email clearly distinguishes action from current status',()=>
  const mail=renderMessage({...snapshot,event:'requested'},'approved');
  assert.match(mail.text,/not an appointment confirmation/);assert.match(mail.text,/Status when this email was prepared: approved/);
 });
+test('declines invite a new time while keeping replacement and cancellation semantics distinct',()=>{
+ const declined=renderMessage({...snapshot,event:'declined'},'declined');
+ assert.match(declined.text,/reservation has been released/);
+ assert.match(declined.text,/new request will need staff approval/);
+ assert.ok(declined.text.includes(config.origin+'/request-an-appointment'));
+ assert.match(declined.html,/Choose another appointment time/);
+ const replacement=renderMessage({...snapshot,event:'reschedule_declined'},'declined');
+ assert.match(replacement.text,/original appointment has not been cancelled/);
+ assert.ok(replacement.text.includes(config.origin+'/portal'));
+ assert.ok(!replacement.text.includes(config.origin+'/request-an-appointment'));
+ const cancelled=renderMessage({...snapshot,event:'cancelled'},'cancelled');
+ assert.equal(cancelled.subject,'Appointment cancelled');
+ const admin=renderMessage({...snapshot,event:'declined',recipient:'admin'},'declined');
+ assert.ok(admin.text.includes(config.origin+'/staff'));
+});
 test('account emails identify specific successful actions and keep access links only in access messages',()=>{
  for(const kind of ['verify','reset','registered','verified','login','logout','password_reset','password_changed','profile_updated','google_linked','google_unlinked','reauthenticated','session_revoked','sessions_revoked','request_linked']){
   const url=['verify','reset'].includes(kind) ? config.origin+'/portal/verify#token=synthetic' : '';

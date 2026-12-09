@@ -345,3 +345,49 @@
 .staff-shared-note-list article { background:#fff; border:1px solid #e2ddec; border-radius:14px; padding:20px; }
 .staff-note-text,.staff-note-preview { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
 .staff-note-preview { background:#f6f3fc; padding:20px; margin:16px 0; border-left:3px solid #6d78bc; }
+
+/* Shared appointment detail page and its action dialogs. */
+.staff-request-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; }
+.staff-request-heading h1 { margin:4px 0 0; }
+.staff-request-heading > a { flex-shrink:0; font-size:14px; font-weight:600; }
+.staff-request-feedback { padding:12px 16px; border:1px solid #c8e5d5; border-radius:12px; background:#edf8f1; color:#286545; }
+.staff-request-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+.staff-request-grid > .staff-panel { margin:0; padding:22px; min-width:0; border-radius:18px; border:1px solid #e0e4ef; background:#fff; box-shadow:0 4px 18px rgb(35 49 87 / 4%); }
+.staff-request-grid h2 { font-size:1.22rem; line-height:1.35; margin:0 0 12px; }
+.staff-request-grid p { overflow-wrap:anywhere; }
+.staff-request-grid .staff-eyebrow { margin:0 0 6px; }
+.staff-request-summary { grid-column:1 / -1; order:-2; background:linear-gradient(120deg,#fff,#f7f8fe) !important; }
+.staff-request-summary .staff-record-title { margin-bottom:12px; flex-wrap:wrap; }
+.staff-request-summary .staff-record-title p { margin:0; }
+.staff-request-detail .staff-record-title > .staff-status { font-size:13px !important; color:#475a91; padding:5px 12px; border:1px solid #d4dcf5; }
+.staff-request-detail .staff-record-title > .staff-status--pending { color:#825810; background:#fff2d9; border-color:#efdbb1; }
+.staff-request-detail .staff-record-title > .staff-status--approved { color:#286545; background:#e9f6ef; border-color:#c8e5d5; }
+.staff-request-detail .staff-record-title > .staff-status--declined,.staff-request-detail .staff-record-title > .staff-status--cancelled { color:#9a3e46; background:#fceced; border-color:#edcdd1; }
+.staff-request-summary h2 { font-size:1.6rem; margin-bottom:4px; }
+.staff-request-summary .staff-reference { font-size:12px; color:#65718b; margin:0 0 18px; overflow-wrap:anywhere; }
+.staff-request-summary .staff-facts { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0 0 16px; }
+.staff-request-summary .staff-facts > div { border:1px solid #e6e9f3; border-radius:12px; background:rgb(255 255 255 / 85%); padding:12px 14px; }
+.staff-request-summary dt { font-size:12px; color:#66728b; }
+.staff-request-summary dd { overflow-wrap:anywhere; font-size:15px; line-height:1.5; }
+.staff-request-decisions { order:-1; grid-column:1 / -1; }
+.staff-request-grid .staff-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+.staff-request-grid .staff-actions > button { flex:0 1 auto; margin:0; min-height:42px; }
+.staff-request-grid textarea { min-height:80px; }
+.staff-request-grid .staff-shared-note-list { gap:10px; margin-top:16px; }
+.staff-request-grid .staff-shared-note-list article,.staff-request-grid .staff-proposal { padding:14px; border:1px solid #e4e8f1; border-radius:12px; margin-block:12px 0; background:#f8f9fd; }
+.staff-request-grid .staff-note-text { line-height:1.6; margin-bottom:0; }
+.staff-request-grid ol,.staff-request-grid ul { padding-left:20px; overflow-wrap:anywhere; }
+.staff-request-grid li { margin-block:8px; font-size:14px; line-height:1.6; }
+.staff-request-detail .action-dialog { border-radius:20px; }
+.staff-request-detail .action-dialog .staff-actions > button { flex:1 1 140px; }
+.staff-request-detail .action-dialog-content { overflow-wrap:anywhere; }
+@media (max-width:760px) {
+ .staff-request-heading { align-items:flex-start; flex-direction:column; gap:10px; }
+ .staff-request-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+ .staff-request-grid > .staff-panel { padding:18px; border-radius:16px; }
+ .staff-request-summary .staff-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .staff-request-grid .staff-actions > button { flex:1 1 160px; }
+}
+@media (max-width:420px) {
+ .staff-request-summary .staff-facts { grid-template-columns:minmax(0,1fr); }
+}

@@ -1,7 +1,7 @@
 import PatientBlacklist from "./PatientBlacklist.jsx";
 import { isAdministrator } from "../../shared/staff-permissions.js";
 import { Dashboard, AdminDashboard, PatientDirectory } from "./Dashboard.jsx";
-import WorkspaceShell from "./WorkspaceShell.jsx";
+import WorkspaceShell, {WorkspacePageHeader} from "./WorkspaceShell.jsx";
 import ReviewModeration from "./ReviewModeration.jsx";
 import {
   LocalAuthPage, LocalAccount, LocalAccess, isLocalAuthPath
@@ -25,6 +25,8 @@ import { Queue, Availability } from "./Schedules.jsx";
 import RequestDetail from "./RequestDetail.jsx";
 import "./staff.css";
 import "./workspace-design.css";
+import "./review-workspace.css";
+import "./portal-refinement.css";
 
 function Gate({ permission, children }) {
     const { can, basePath } = useStaff();
@@ -126,8 +128,7 @@ function Account() {
 
     return (
         <section>
-            <p className="staff-eyebrow">Your staff identity</p>
-            <h1>Account and sessions</h1>
+            <WorkspacePageHeader title="Account and sessions" eyebrow="Your staff identity" icon="account" description="A private space to manage your account, sign-in security, and active sessions."/>
             <h2>{session.name}</h2>
 
             <ul>
@@ -200,7 +201,7 @@ export function StaffRoutes() {
     return <Routes>
       <Route path={basePath} element={basePath === "/admin" ? <AdminDashboard /> : <Dashboard />} />
       <Route path={basePath + "/appointments"} element={<Gate permission="read"><Queue key={search} /></Gate>} />
-      <Route path={basePath + "/calendar"} element={<Gate permission="read"><Queue calendar /></Gate>} />
+      <Route path={basePath + "/calendar"} element={<Gate permission="read"><Queue key="approved-calendar" calendar /></Gate>} />
       <Route path={basePath + "/requests/:ref"} element={<Gate permission="read"><RequestDetail /></Gate>} />
       <Route path={basePath + "/patients"} element={<Gate permission="access"><PatientDirectory /></Gate>} />
       <Route path={basePath + "/availability"} element={<Gate permission="availability"><Availability /></Gate>} />

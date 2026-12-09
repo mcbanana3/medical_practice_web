@@ -1,9 +1,9 @@
-import { requireAdminSlot, adminCapacity } from "./admin-policy.mjs";
+import { adminCapacity } from "./admin-policy.mjs";
 import { z } from "zod";
 import { query, encrypt, decrypt, newId, audit } from "../db.mjs";
 import {
   S, PERMS, can, emailSchema, emailHash, fail, databaseDate,
-  localUser, invalidate, issueToken, notify, logSecurity
+  localUser, invalidate, issueToken, notify, logSecurity, lockSecurity
 } from "./auth.mjs";
 
 const id = z.number().int().positive();
@@ -173,7 +173,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
     await fresh(c, ctx);
     need(ctx, "access", body.locationId, body.providerId);
     grantable(ctx, body.roles, body.locationId, body.providerId);
-    if (body.roles.includes("administrator")) await requireAdminSlot(c, body.subject || "");
+    if (body.roles.includes("administrator")) await lockSecurity(c);
     const [pair] = await query(
       "SELECT location_id FROM booking_options WHERE location_id=? AND provider_id=? LIMIT 1",
       [body.locationId, body.providerId], c
@@ -217,7 +217,7 @@ export function mountLocalAccounts({ add, need, scopeSQL }) {
     const user = await targetUser(c, ctx, body.subject);
     need(ctx, "access", body.locationId, body.providerId);
     grantable(ctx, body.roles, body.locationId, body.providerId);
-    if (body.roles.includes("administrator")) await requireAdminSlot(c, body.subject || "");
+    if (body.roles.includes("administrator")) await lockSecurity(c);
     const [pair] = await query(
       "SELECT location_id FROM booking_options WHERE location_id=? AND provider_id=? LIMIT 1",
       [body.locationId, body.providerId], c

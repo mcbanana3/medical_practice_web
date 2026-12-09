@@ -63,7 +63,10 @@ const Recaptcha = forwardRef(function Recaptcha({ onToken, id, minimal = false }
   const [loading, setLoading] = useState(false);
 
   tokenHandler.current = onToken;
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { mounted.current = true; return () => {
+    mounted.current = false;
+    if(widget.current!==null&&window.grecaptcha){try{window.grecaptcha.reset(widget.current);}catch{/* Widget may already have been removed. */}}
+  }; }, []);
 
   function reset() {
     tokenHandler.current("");

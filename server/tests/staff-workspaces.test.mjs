@@ -106,6 +106,7 @@ test("staff can approve, hide and reject feedback without access-management priv
 });
 
 test("dashboard pending totals and the unfiltered queue agree across past and distant dates",async()=>{
+ const versionClient=new Client();await versionClient.login(identities[0]);const versioned=await versionClient.call("/requests?status=pending");assert.equal(versioned.status,200);assert.ok(versioned.data.items.length);assert.ok(versioned.data.items.every(item=>Number.isInteger(item.version)&&item.version>0));
   for(const identity of identities) {
     const client=new Client();await client.login(identity);
     const dashboard=await client.call("/dashboard");
@@ -180,7 +181,7 @@ test("replacement expiry preserves its approved original, cancellation remains i
 });
 
 
-test("admins can use both portals, staff cannot use admin login, and only two admins are allowed",async()=>{
+test("admins can use both portals, staff cannot use admin login, and additional admins can be invited",async()=>{
  await query("DELETE FROM rate_buckets");
  for(const identity of identities){
   const client=new Client(),boot=await client.call("/auth/bootstrap");
@@ -197,9 +198,21 @@ test("admins can use both portals, staff cannot use admin login, and only two ad
  const doctorDemotion=await admin.call("/access",{subject:identities[0].subject,displayName:"Synthetic doctor",locationId:1,providerId:1,roles:["scheduler"],impactConfirmed:true});
  assert.equal(doctorDemotion.status,403);assert.equal(doctorDemotion.data.error.code,"DOCTOR_ADMIN_REQUIRED");
  await query("INSERT INTO staff_grants VALUES(?,1,1,'administrator')",[identities[1].subject]);
- const capacity=await admin.call("/access");assert.equal(capacity.data.adminLimit,2);assert.equal(capacity.data.adminCount,2);assert.equal(capacity.data.adminSlotsAvailable,0);
- const third=await admin.call("/access/invite",{email:"third-admin@example.test",displayName:"Third administrator",locationId:1,providerId:1,roles:["administrator"],impactConfirmed:true});
- assert.equal(third.status,409);assert.equal(third.data.error.code,"ADMIN_LIMIT");
+ const capacity=await admin.call("/access");assert.equal(capacity.data.adminCount,2);assert.equal(capacity.data.adminLimit,undefined);
+ const email="third-admin."+suffix+"@example.test";
+ try {
+  const third=await admin.call("/access/invite",{email,displayName:"Third administrator",locationId:1,providerId:1,roles:["administrator"],impactConfirmed:true});
+  assert.equal(third.status,200);
+  assert.equal((await admin.call("/access")).data.adminCount,3);
+ } finally {
+  const [invited]=await query("SELECT subject FROM staff_local_credentials WHERE email_hash=?",[emailHash(email)]);
+  if(invited){
+   const tokens=await query("SELECT id FROM staff_local_tokens WHERE subject=?",[invited.subject]);
+   for(const token of tokens)await query("DELETE FROM communications_outbox WHERE dedup_key=?",[digest("staff-message:staff-token:"+token.id)]);
+   await query("DELETE FROM audit_events WHERE actor=? OR details LIKE ?",[invited.subject,"%"+invited.subject+"%"]);
+   for(const table of ["staff_local_tokens","staff_local_recovery","staff_sessions","staff_scopes","staff_grants","staff_local_credentials","staff_users"])await query("DELETE FROM "+table+" WHERE subject=?",[invited.subject]);
+  }
+ }
 });
 
 
@@ -313,7 +326,7 @@ test("only admins manage the blacklist; listed guest and returning requests send
  const staff=new Client();await staff.login(identities[1]);
  assert.equal((await staff.call("/restrictions")).status,403);
  assert.equal((await staff.call("/restrictions/requests")).status,403);
- const body={patientId,reviewId,displayName:"Synthetic restricted patient",reason:"Synthetic identity confirmed for testing",identityConfirmed:true};
+ const body={patientId,displayName:"Synthetic restricted patient",reason:"Synthetic identity confirmed for testing",identityConfirmed:true};
  assert.equal((await staff.call("/restrictions",body)).status,403);
  assert.equal((await admin.call("/restrictions",{...body,identityConfirmed:false})).status,400);
  let entry;const created=[];
@@ -321,8 +334,9 @@ test("only admins manage the blacklist; listed guest and returning requests send
   const rejected=await admin.call("/restrictions",body);assert.equal(rejected.status,409);assert.equal(rejected.data.error.code,"PROFILE_APPROVAL_REQUIRED");
   const emailRejected=await admin.call("/restrictions",{displayName:body.displayName,reason:body.reason,email:"synthetic-patient@example.test",identityConfirmed:true});assert.equal(emailRejected.status,409);assert.equal(emailRejected.data.error.code,"PROFILE_APPROVAL_REQUIRED");
   const profile=(await admin.call("/directory?q="+patientId)).data.items[0];
-  assert.equal((await admin.call("/patients/"+patientId+"/approval",{approvalStatus:"approved",expectedVersion:profile.profileVersion})).status,200);
+  await query("UPDATE patient_accounts SET approval_status='approved',approval_version=approval_version+1 WHERE id=?",[patientId]);
   const added=await admin.call("/restrictions",body);assert.equal(added.status,200);entry=added.data.id;
+  await query("UPDATE patient_restrictions SET review_id=? WHERE id=?",[reviewId,entry]);
   assert.equal((await admin.call("/restrictions",body)).status,409);
   const listed=(await admin.call("/restrictions")).data.items.find(row=>row.id===entry);assert.ok(listed.active);assert.equal(listed.patientId,patientId);assert.equal(listed.reviewId,reviewId);
   const [reviewState]=await query("SELECT status FROM public_review_submissions WHERE id=?",[reviewId]);
@@ -389,14 +403,15 @@ test("approved and unapproved profiles book normally; active blacklisting overri
  try{
   const unapproved=await createRequest({...input,startsAt:available[0].startsAt},randomUUID(),{patientId});created.push(unapproved.receipt.reference);assert.equal(unapproved.receipt.submissionStatus,"pending");
   const oldVersion=profile.profileVersion;
-  assert.equal((await admin.call("/patients/"+patientId+"/approval",{approvalStatus:"approved",expectedVersion:oldVersion})).status,200);
+  const deniedApproval=await admin.call("/patients/"+patientId+"/approval",{approvalStatus:"approved",expectedVersion:oldVersion});assert.equal(deniedApproval.status,409);assert.equal(deniedApproval.data.error.code,"MANUAL_APPROVAL_DISABLED");
+  assert.equal((await directory()).profileStatus,"unapproved");
+  // Approved fixtures represent existing approved accounts; the admin API cannot promote them.
+  await query("UPDATE patient_accounts SET approval_status='approved',approval_version=approval_version+1 WHERE id=?",[patientId]);
   profile=await directory();assert.equal(profile.profileStatus,"approved");
   assert.equal((await admin.call("/directory?status=approved&q="+patientId)).data.items.length,1);
   assert.equal((await admin.call("/directory?status=unapproved&q="+patientId)).data.items.length,0);
   const approvedCounts=await admin.call("/patients/profile-counts");assert.equal(approvedCounts.data.approved,initialCounts.data.approved+1);assert.equal(approvedCounts.data.unapproved,initialCounts.data.unapproved-1);
   const auditDay=now.setZone(config.zone).toISODate();
-  const approvalAudit=await admin.call("/audit?"+new URLSearchParams({from:auditDay,to:auditDay,event:"patient.profile.approval_changed"}));
-  assert.equal(approvalAudit.status,200);assert.ok(approvalAudit.data.items.some(row=>row.event==="patient.profile.approval_changed"));
   assert.equal((await admin.call("/patients/"+patientId+"/approval",{approvalStatus:"unapproved",expectedVersion:oldVersion})).status,409);
   const approved=await createRequest({...input,startsAt:available[1].startsAt},randomUUID(),{patientId});created.push(approved.receipt.reference);assert.equal(approved.receipt.submissionStatus,"pending");
   assert.equal((await admin.call("/patients/"+patientId+"/approval",{approvalStatus:"unapproved",expectedVersion:profile.profileVersion})).status,409);
@@ -419,6 +434,31 @@ test("approved and unapproved profiles book normally; active blacklisting overri
 });
 
 
+test("declining a pending appointment releases its slot and queues a rebooking email once",async()=>{
+ await query("DELETE FROM rate_buckets");
+ const staff=new Client();await staff.login(identities[1]);
+ const now=await databaseNow(),option=(await bookingOptions())[0];let date,slot;
+ for(let offset=2;offset<=6&&!slot;offset++){
+  date=now.setZone(config.zone).plus({days:offset}).toISODate();
+  slot=(await slotsFor(option,date,now))[0];
+ }
+ assert.ok(slot);let id;
+ try{
+  const result=await createRequest({locationId:option.locationId,providerId:option.providerId,typeId:option.typeId,startsAt:slot.startsAt,name:"Synthetic decline test",email:"decline-test@example.test",phone:"+12025550123",reason:"Synthetic booking test"},randomUUID());
+  id=result.receipt.reference;
+  assert.ok(!(await slotsFor(option,date,await databaseNow())).some(s=>s.startsAt===slot.startsAt));
+  const detail=(await staff.call("/requests/"+id)).data;
+  assert.equal((await staff.call("/requests/"+id+"/action",{action:"decline",expectedVersion:detail.version})).status,200);
+  assert.equal((await staff.call("/requests/"+id)).data.status,"declined");
+  assert.ok((await slotsFor(option,date,await databaseNow())).some(s=>s.startsAt===slot.startsAt));
+  assert.equal((await staff.call("/requests/"+id+"/action",{action:"decline",expectedVersion:detail.version})).status,409);
+  const mails=await query("SELECT payload_enc FROM notification_outbox WHERE request_id=? AND event_type LIKE 'declined:%' AND recipient_type='patient'",[id]);
+  assert.equal(mails.length,1);assert.equal(decrypt(mails[0].payload_enc).event,"declined");
+ }finally{
+  if(id){await query("DELETE FROM notification_outbox WHERE request_id=?",[id]);await query("DELETE FROM audit_events WHERE request_id=?",[id]);await query("DELETE FROM appointment_requests WHERE id=?",[id]);}
+ }
+});
+
 test("team access filters by partial name and includes disabled staff",async()=>{
  const admin=new Client();await admin.login(identities[0]);
  const listed=await admin.call("/access?q="+encodeURIComponent("THETIC sched"));
@@ -433,4 +473,63 @@ test("team access filters by partial name and includes disabled staff",async()=>
   assert.equal(disabled.status,200);
   assert.equal(disabled.data.items.find(item=>item.subject===identities[1].subject).enabled,false);
  } finally {await query("UPDATE staff_users SET enabled=1 WHERE subject=?",[identities[1].subject]);}
+});
+
+
+test("review blacklist confirmation uses saved approved profiles and rejects guest reviews",async()=>{
+ const admin=new Client(),staff=new Client();await admin.login(identities[0]);await staff.login(identities[1]);
+ const directory=async()=>(await admin.call("/directory?q="+patientId)).data.items[0];
+ const path="/patients/"+patientId+"/blacklist";
+ let profile=await directory(),entry;
+ assert.equal((await staff.call(path,{confirmed:true,expectedVersion:profile.profileVersion})).status,403);
+ assert.equal((await admin.call(path,{confirmed:true,expectedVersion:profile.profileVersion})).data.error.code,"PROFILE_APPROVAL_REQUIRED");
+ try{
+  await query("UPDATE patient_accounts SET approval_status='approved',approval_version=approval_version+1 WHERE id=?",[patientId]);
+  profile=await directory();
+  const guest=await admin.call(path,{confirmed:true,expectedVersion:profile.profileVersion,reviewId});assert.equal(guest.status,409);assert.equal(guest.data.error.code,"GUEST_REVIEW");
+  const oldGuest=await admin.call("/restrictions",{reviewId,displayName:"Guest reviewer",email:"unlinked-review@example.test",reason:"Synthetic check",identityConfirmed:true});assert.equal(oldGuest.status,409);assert.equal(oldGuest.data.error.code,"GUEST_REVIEW");
+  entry=newId();
+  await query("INSERT INTO patient_restrictions(id,patient_id,email_hash,phone_hash,details_enc,review_id,active,version,created_by,created_at,updated_at) VALUES(?,?,NULL,NULL,?,?,0,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",[entry,patientId,encrypt({displayName:profile.displayName,email:profile.email,reason:"Synthetic verified review link"}),reviewId,identities[0].subject]);
+  await query("UPDATE patient_accounts SET approval_status='unapproved' WHERE id=?",[patientId]);
+  const inactiveApproval=await admin.call("/restrictions/"+entry,{active:false,expectedVersion:1});assert.equal(inactiveApproval.status,409);assert.equal(inactiveApproval.data.error.code,"RESTRICTION_INACTIVE");
+  assert.equal((await directory()).profileStatus,"unapproved");
+  await query("UPDATE patient_accounts SET approval_status='approved' WHERE id=?",[patientId]);
+  const [review]=await query("SELECT status,version FROM public_review_submissions WHERE id=?",[reviewId]);
+  const reviewPath="/restrictions/reviews?status="+review.status+"&q="+encodeURIComponent(profile.email);
+  assert.equal((await admin.call(reviewPath)).data.items.find(item=>item.id===reviewId).canBlacklist,true);
+  const result=await admin.call(path,{confirmed:true,expectedVersion:profile.profileVersion,reviewId});assert.equal(result.status,200);assert.equal(result.data.id,entry);
+  const [saved]=await query("SELECT active,details_enc FROM patient_restrictions WHERE id=?",[entry]);assert.equal(saved.active,1);assert.ok(decrypt(saved.details_enc).reason.includes("Administrator confirmed"));assert.equal(decrypt(saved.details_enc).email,profile.email);
+  assert.equal((await directory()).profileStatus,"blacklisted");
+  const filtered=await admin.call("/directory?status=blacklisted&q="+patientId);assert.equal(filtered.status,200);assert.equal(filtered.data.items.length,1);assert.equal(filtered.data.items[0].restrictionId,entry);assert.ok(filtered.data.items[0].restrictionVersion);
+  assert.equal((await staff.call("/directory?status=blacklisted")).status,403);
+  assert.equal((await admin.call(reviewPath)).data.items.find(item=>item.id===reviewId).canBlacklist,false);
+  assert.equal((await admin.call(path,{confirmed:true,expectedVersion:profile.profileVersion,reviewId})).status,409);
+  const [unchanged]=await query("SELECT status,version FROM public_review_submissions WHERE id=?",[reviewId]);assert.deepEqual(unchanged,review);
+  const restored=await admin.call("/restrictions/"+filtered.data.items[0].restrictionId,{active:false,expectedVersion:filtered.data.items[0].restrictionVersion});assert.equal(restored.status,200);
+  assert.equal((await directory()).profileStatus,"approved");assert.equal((await admin.call("/directory?status=blacklisted&q="+patientId)).data.items.length,0);
+ }finally{
+  if(entry)await query("DELETE FROM patient_restrictions WHERE id=?",[entry]);
+  await query("UPDATE patient_accounts SET approval_status='unapproved' WHERE id=?",[patientId]);
+ }
+});
+
+
+test("team access can confirm a password inline then disable and re-enable staff",async()=>{
+ const admin=new Client();await admin.login(identities[0]);
+ await query("UPDATE staff_sessions SET authenticated_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 10 MINUTE) WHERE subject=?",[identities[0].subject]);
+ const body={subject:identities[1].subject,impactConfirmed:true};
+ assert.equal((await admin.call("/access/disable",body)).data.error.code,"FRESH_AUTH_REQUIRED");
+ const wrong=await admin.call("/auth/reauth",{currentPassword:"incorrect-synthetic-password"});assert.equal(wrong.status,403);
+ assert.equal((await admin.call("/access/disable",body)).data.error.code,"FRESH_AUTH_REQUIRED");
+ assert.equal((await admin.call("/auth/reauth",{currentPassword:password})).status,200);
+ try{
+  assert.equal((await admin.call("/access/disable",body)).status,200);
+  assert.equal((await admin.call("/access?q=Synthetic%20scheduler")).data.items.find(item=>item.subject===identities[1].subject).enabled,false);
+  assert.equal((await admin.call("/access/enable",body)).status,200);
+  assert.equal((await admin.call("/access?q=Synthetic%20scheduler")).data.items.find(item=>item.subject===identities[1].subject).enabled,true);
+  assert.equal((await admin.call("/access/disable",{subject:identities[0].subject,impactConfirmed:true})).data.error.code,"DOCTOR_ADMIN_REQUIRED");
+ }finally{
+  const [user]=await query("SELECT enabled FROM staff_users WHERE subject=?",[identities[1].subject]);
+  if(!user.enabled)await admin.call("/access/enable",body);
+ }
 });

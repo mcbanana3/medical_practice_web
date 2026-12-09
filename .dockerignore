@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/.env*
+**/*.log
+local-test-data
+.local-staff-backup-*
+.review-approval-backup-*
+dist
+.prerender
+.vercel

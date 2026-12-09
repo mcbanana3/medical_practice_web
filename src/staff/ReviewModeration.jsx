@@ -1,6 +1,7 @@
 import ActionDialog from "../components/ActionDialog.jsx";
 import { useRef, useState } from "react";
 import { post, params } from "./client.js";
+import {WorkspaceIcon} from "./WorkspaceShell.jsx";
 import {
   useResource, Resource, Problem, dateTime
 } from "./ui.jsx";
@@ -21,37 +22,26 @@ export default function ReviewModeration() {
 
   return (
     <section className="staff-reviews-page">
-      <header className="staff-reviews-intro"><p className="staff-eyebrow">Public feedback</p>
+      <header className="staff-reviews-intro"><div className="staff-reviews-intro-copy"><p className="staff-eyebrow">Community voices · Practice workspace</p>
       <h1>Review moderation</h1>
       <p>
-        Submission is not publication. Approve only content suitable for public display.
-        Do not reject legitimate feedback solely because it is negative.
+        A thoughtful space for every patient’s perspective. Review submissions, protect privacy, and publish feedback with care.
       </p>
-      <p className="staff-help">
-        Reviews are open submissions, not independently verified patient identities.
-        These human checks do not establish legal or privacy compliance.
-      </p>
-
+      <span className="staff-reviews-intro-note">Positive and negative feedback deserve the same fair review.</span>
+      </div><div className="staff-reviews-emblem" aria-hidden="true"><WorkspaceIcon name="reviews"/><span>Listen. Review. Care.</span></div>
       </header>
-      <div className="staff-grid staff-reviews-filters">
-        <label>
-          Status
-          <select value={status} onChange={event => {
-            setStatus(event.target.value); setOffset(0); setMessage("");
-          }}>
-            {["pending", "approved", "rejected", "withdrawn"].map(value => (
-              <option key={value} value={value}>{value}</option>
-            ))}
-          </select>
-        </label>
+      <div className="staff-reviews-toolbar"><div className="staff-reviews-tabs" role="group" aria-label="Filter reviews by status">
+        {[["pending","To review"],["approved","Published"],["rejected","Rejected"],["withdrawn","Withdrawn"]].map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={()=>{setStatus(value);setOffset(0);setMessage("");}}>{label}</button>)}
+      </div><div className="staff-reviews-filters">
         <label>Star rating<select value={rating} onChange={event=>{setRating(event.target.value);setOffset(0);setMessage("");}}><option value="">All ratings</option>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} {value===1?"star":"stars"}</option>)}</select></label>
-      </div>
+      </div></div>
+      <p className="staff-reviews-guidance">Open submissions do not verify patient identity. Check publication consent and privacy before approval; apply neutral moderation criteria.</p>
       <p className="staff-reviews-message" role="status">{message}</p>
 
       <Resource state={state}>{data => (
         <>
-          {!data.items.length && <div className="staff-empty">No matching reviews.</div>}
           <div className="staff-reviews-list-heading"><h2>{status==='pending'?'Awaiting your review':status==='approved'?'Published reviews':status==='rejected'?'Rejected reviews':'Withdrawn reviews'}</h2><span>{data.items.length} on this page{rating?` · ${rating}-star reviews`:""}</span></div>
+          {!data.items.length && <div className="staff-reviews-empty"><WorkspaceIcon name="reviews"/><h3>{status==="pending"?"You’re all caught up":"No reviews here yet"}</h3><p>{rating?"No reviews match this rating. Choose All ratings to broaden your view.":"Reviews matching this status will appear here."}</p></div>}
           <div className="staff-reviews-grid">{data.items.map(review => (
             <ReviewItem key={`${review.id}:${review.version}`}
               review={review} zone={data.clinicTimeZone}
@@ -78,7 +68,7 @@ export default function ReviewModeration() {
   );
 }
 
-function ReviewItem({ review, zone, reload, saved }) {
+export function ReviewItem({ review, zone, reload, saved }) {
   const [checks, setChecks] = useState(Object.fromEntries(
     confirmations.map(([name]) => [name, false])
   ));
@@ -96,13 +86,14 @@ function ReviewItem({ review, zone, reload, saved }) {
       <div className="workspace-review-heading"><div className="staff-review-author"><span className="staff-review-avatar" aria-hidden="true">{review.displayName.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join("")}</span><div><h2>{review.displayName}</h2><time dateTime={review.createdAt}>{dateTime(review.createdAt,zone)}</time></div></div><span className={"staff-review-status staff-review-status--"+review.status}>{review.status==="pending"?"Pending review":review.status==="approved"?"Published":review.status==="rejected"?"Rejected":"Withdrawn"}</span></div>
       {review.rating == null ? <p className="staff-help">No rating submitted</p> : <div className="workspace-review-rating"><span role="img" aria-label={review.rating+" out of 5 stars"}>{Array.from({length:5},(_,index)=><span key={index} aria-hidden="true" className={index<review.rating?"is-filled":""}>★</span>)}</span><strong>{review.rating}/5</strong></div>}
       <blockquote className="staff-pre">{review.text}</blockquote>
-      <p className="staff-review-consent">{review.publicationConsent?"Publication consent recorded":"Publication consent not recorded"}</p>
+      <p className={`staff-review-consent${review.publicationConsent?"":" staff-review-consent--missing"}`}><span aria-hidden="true">{review.publicationConsent?"✓":"!"}</span>{review.publicationConsent?"Publication consent recorded":"Publication consent not recorded"}</p>
       {review.internalReason && (
         <p className="staff-pre staff-review-note">Private moderation note: {review.internalReason}</p>
       )}
+      {review.withdrawalReason&&<p className="staff-pre staff-review-note">Private withdrawal reason: {review.withdrawalReason}</p>}
 
       {(pending||review.status==="approved")&&<div className="staff-actions">
-        {pending&&<><button disabled={busy||!review.publicationConsent} onClick={()=>open("approve")}>Approve and publish</button><button className="staff-button--danger" disabled={busy} onClick={()=>open("reject")}>Reject</button></>}
+        {pending&&<><button className="staff-review-publish" disabled={busy||!review.publicationConsent} onClick={()=>open("approve")}>Approve and publish <span aria-hidden="true">↗</span></button><button className="staff-button--danger" disabled={busy} onClick={()=>open("reject")}>Reject</button></>}
         {review.status==="approved"&&<button className="staff-button--danger" disabled={busy} onClick={()=>open("hide")}>Hide from public site</button>}
       </div>}
 

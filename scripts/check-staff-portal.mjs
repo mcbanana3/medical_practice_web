@@ -13,12 +13,43 @@ try {
  const structuredDetails=renderToString(React.createElement(Value,{value:{medicalHistory:[{conditionName:"Synthetic example",recorded_date:"2026-12-01"}]}}));
  assert.ok(structuredDetails.includes("medical History"));assert.ok(structuredDetails.includes("condition Name"));assert.ok(structuredDetails.includes("recorded date"));assert.ok(structuredDetails.includes("Synthetic example"));assert.ok(!structuredDetails.includes("[object Object]"));
  console.log("PASS structured patient details and readable field labels");
+ const {ReviewItem}=await vite.ssrLoadModule("/src/staff/ReviewModeration.jsx");
+ for(const status of ["pending","approved","rejected","withdrawn"]){
+  const review={id:"a".repeat(32),version:1,status,displayName:"Synthetic reviewer",createdAt:"2026-12-01T15:00:00Z",rating:4,text:"Synthetic review for layout checks.",publicationConsent:true};
+  const html=renderToString(React.createElement(ReviewItem,{review,zone:"America/Chicago",reload:()=>{},saved:()=>{}}));
+  assert.ok(html.includes('aria-label="4 out of 5 stars"'));assert.ok(html.includes("Synthetic reviewer"));
+  assert.ok(!html.includes('type="checkbox"'));assert.ok(!html.includes("<textarea"));
+  assert.equal(html.includes("Approve and publish"),status==="pending");
+  assert.equal(html.includes("Hide from public site"),status==="approved");
+  console.log("PASS review card layout and actions: "+status);
+ }
+ const {AppointmentCalendar}=await vite.ssrLoadModule("/src/staff/Schedules.jsx");
+ const calendarHtml=renderToString(React.createElement(StaticRouter,{location:"/staff/calendar"},React.createElement(AppointmentCalendar,{from:"2026-12-01",to:"2026-12-09",zone:"America/Chicago",basePath:"/staff",items:[{reference:"a".repeat(32),status:"approved",startsAt:"2026-12-09T15:00:00Z",endsAt:"2026-12-09T15:30:00Z",patient:{name:"Approved calendar patient"}},{reference:"b".repeat(32),status:"pending",startsAt:"2026-12-09T16:00:00Z",endsAt:"2026-12-09T16:30:00Z",patient:{name:"Pending calendar patient"}}]})));
+ assert.equal((calendarHtml.match(/class="staff-calendar-day"/g)||[]).length,9);
+ assert.ok(calendarHtml.includes("Approved calendar patient"));assert.ok(!calendarHtml.includes("Pending calendar patient"));
+ assert.ok(!calendarHtml.includes('type="range"'));assert.ok(calendarHtml.includes('tabindex="0"'));assert.ok(!calendarHtml.includes("Previous page"));assert.ok(!calendarHtml.includes("Next page"));
+ console.log("PASS horizontal calendar covers custom dates without an extra slider");
+ const {RequestEditor}=await vite.ssrLoadModule("/src/staff/RequestDetail.jsx");
+ for(const status of ["pending","approved","declined","cancelled","completed"]){
+  const value={can:()=>true,options:{minDate:"2026-12-01",maxDate:"2027-01-01"},basePath:"/staff"};
+  const data={reference:"a".repeat(32),version:1,status,contact:{name:"Synthetic detail patient",email:"detail@example.test",phone:"+12025550123",reason:"Synthetic visit"},startsAt:"2026-12-15T15:00:00Z",endsAt:"2026-12-15T15:30:00Z",clinicTimeZone:"America/Chicago",proposals:[],notes:[],history:[],patientNotes:[],notifications:[],reschedule:{},patientReference:"b".repeat(32)};
+  const html=renderToString(React.createElement(StaticRouter,{location:"/staff/requests/"+data.reference},React.createElement(StaffContext.Provider,{value},React.createElement(RequestEditor,{data,reload:()=>{},saved:async()=>{}}))));
+  assert.ok(html.includes("staff-request-summary"));assert.ok(html.includes("staff-status--"+status));
+  assert.ok(!html.includes("Reload current status"));
+  assert.ok(!html.includes("Latest record history"));
+  assert.equal(html.includes("Approve appointment"),status==="pending");
+  assert.equal(html.includes("Decline request"),status==="pending");
+  assert.equal(html.includes("Cancel appointment/request"),status==="approved");
+  console.log("PASS request details and actions: "+status);
+ }
  const options={clinicTimeZone:"America/Chicago",pairs:[],types:[],minDate:"2026-11-26",maxDate:"2026-12-26"};
  for(const [role,route,expected] of [
   ["administrator","/admin","Welcome"],["scheduler","/staff","Welcome"],
   ["administrator","/staff/patients","Patient directory"],
   ["administrator","/staff","Welcome"],
   ["administrator","/staff/appointments","Appointment request queue"],
+  ["scheduler","/staff/account","Account and sessions"],
+  ["scheduler","/staff/calendar?status=pending","Appointment calendar"],
   ["administrator","/staff/reviews","Review moderation"],
   ["administrator","/admin/access","Staff accounts"],["administrator","/admin/blacklist","Patient profiles &amp; blacklist"],["scheduler","/staff/reviews","Review moderation"],
   ["scheduler","/staff/patients","Access unavailable"],["scheduler","/staff/availability","Access unavailable"],
@@ -28,6 +59,7 @@ try {
   const value={session,options,basePath:route.startsWith("/admin") && role==="administrator"?"/admin":"/staff",can:p=>staffPermissions[role].includes(p),pairsFor:()=>[],endSession:()=>{},askLogout:()=>{}};
   const html=renderToString(React.createElement(StaticRouter,{location:route},React.createElement(StaffContext.Provider,{value},React.createElement(StaffRoutes))));
   assert.ok(html.includes(expected),role+" "+route+" expected "+expected);
+  if(route.includes("/calendar")){assert.ok(html.includes("Only approved appointments are shown"));assert.ok(html.includes("custom date range"));assert.ok(!html.includes("readOnly"));assert.ok(!html.includes("All statuses"));assert.ok(!html.includes("Reserved — pending and approved"));}
   if(role==="scheduler")assert.ok(!html.includes("Patient-reported medical information"));
   console.log("PASS "+role+" "+route);
  }
@@ -67,6 +99,12 @@ try {
  const table=renderToString(React.createElement(StaticRouter,{location:"/admin"},React.createElement(StaffContext.Provider,{value:{basePath:"/admin"}},React.createElement(AppointmentTable,{items:[item],zone:"America/Chicago"}))));
  assert.ok(table.includes("Synthetic Patient"));assert.ok(table.includes("synthetic-patient@example.test"));assert.ok(!table.includes("Location / provider"));assert.ok(table.includes("/admin/requests/"));
  console.log("PASS patient-first appointment table");
+ const {AppointmentQuickActions}=await vite.ssrLoadModule("/src/staff/ui.jsx");
+ const quick=status=>renderToString(React.createElement(StaffContext.Provider,{value:{can:p=>["decide","outcome"].includes(p)}},React.createElement(AppointmentQuickActions,{item:{...item,status,version:1,locationId:1,providerId:1,startsAt:new Date(Date.now()+(status==="approved-past"?-7200000:86400000)).toISOString(),endsAt:new Date(Date.now()+(status==="approved-past"?-3600000:88200000)).toISOString(),...(status==="approved-past"?{status:"approved"}:{})},zone:"America/Chicago",saved:()=>{}})));
+ assert.ok(quick("pending").includes(">Approve</button>"));assert.ok(quick("pending").includes(">Decline</button>"));assert.ok(!quick("pending").includes(">Cancel</button>"));assert.equal((quick("pending").match(/<button/g)||[]).length,2);
+ assert.ok(quick("approved").includes(">Cancel</button>"));assert.ok(quick("approved").includes("Mark completed"));assert.ok(quick("approved").includes('disabled=""'));assert.ok(quick("approved-past").includes("Mark completed"));assert.ok(!quick("approved-past").includes("Patient did not attend"));assert.equal((quick("approved-past").match(/<button/g)||[]).length,2);
+ for(const status of ["expired","declined","cancelled","completed","no_show"])assert.ok(!quick(status).includes("<button"));
+ console.log("PASS queue quick actions match appointment status and scheduled time");
  const {default:WorkspaceShell}=await vite.ssrLoadModule("/src/staff/WorkspaceShell.jsx");
  const {DashboardWelcome,DashboardMetrics,PendingRequests}=await vite.ssrLoadModule("/src/staff/Dashboard.jsx");
  for(const [role,basePath] of [["administrator","/admin"],["administrator","/staff"],["scheduler","/staff"]]) {

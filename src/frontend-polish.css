@@ -118,3 +118,43 @@
 }
 @media(prefers-reduced-motion:reduce) { .button,.button .icon,.site-nav a { transition:none; } .button:hover { transform:none; } }
 @media print { .public-site .section { padding-block:24px; } }
+
+/* Compact public-site rhythm; retain the existing illustrations and palette. */
+.header-inner { min-height:72px; padding-block:8px; gap:16px; }
+.site-nav > a:not(.button),.nav-group > summary { min-height:40px; padding-block:6px; }
+.site-nav .button { min-height:42px; padding-block:9px; }
+.public-site .section { padding-block:clamp(24px,4vw,48px); }
+.public-site .page-intro { padding-block:clamp(24px,3.5vw,44px); }
+.public-site .hero-grid { min-height:0; padding-block:32px; gap:36px; }
+.public-site .hero-art .abstract-art { height:clamp(360px,37vw,470px); min-height:0; }
+.public-site .hero-copy .eyebrow,.public-site .hero-specialty { margin-bottom:14px; }
+.public-site .hero-copy .button-row { margin-top:20px; }
+.public-site .hero-note { margin-top:18px; }
+.public-site .orientation { padding-block:0; }
+.public-site .orientation a { min-height:68px; padding:12px 18px; align-items:center; gap:12px; font-size:.95rem; }
+.public-site .orientation a:first-child { padding-left:0; }
+.public-site .orientation .index { width:30px; height:30px; flex-basis:30px; font-size:12px; }
+.public-site .section-topline { margin-bottom:20px; }
+.public-site .editorial-grid,.public-site .clinician-grid,.public-site .finance-grid,.public-site .visit-grid { gap:clamp(20px,3vw,36px); }
+.public-site .process-grid,.public-site .helpful-grid { gap:14px; }
+.public-site .process-grid li,.public-site .helpful-card { padding:20px; }
+.public-site .content-section { margin-block:14px; padding:20px; }
+.public-site .physician-hero { padding-block:clamp(28px,4vw,48px); }
+.public-site .physician-content .content-section { margin-bottom:16px; }
+.public-site .reviews-teaser { padding-block:28px; }
+.public-site .reviews-teaser-inner { gap:24px; }
+.public-site .reviews-preview-section { padding-block:24px 32px; }
+.public-site .appointment-cta { padding-block:32px; }
+.site-footer { padding-top:36px; }
+.footer-grid { gap:24px; padding-bottom:24px; }
+.footer-bottom { padding-block:18px; }
+@media(max-width:900px) { .public-site .hero-grid { gap:24px; } }
+@media(max-width:640px) {
+ .header-inner { min-height:66px; padding-block:7px; }
+ .public-site .hero-grid { padding-block:26px; gap:22px; }
+ .public-site .hero-art .abstract-art { height:350px; }
+ .public-site .orientation a,.public-site .orientation a:first-child { min-height:58px; padding:10px 0; }
+ .public-site .section-topline { margin-bottom:18px; }
+ .public-site .content-section { padding:18px; }
+ .public-site .helpful-card { padding:18px; }
+}

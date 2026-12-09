@@ -4,7 +4,8 @@ import {
   useEffect, useId, useRef, useState
 } from "react";
 import { Link } from "react-router-dom";
-import { api } from "./client.js";
+import { api, post } from "./client.js";
+import {loadRequestPages} from "./request-pages.js";
 
 export const StaffContext = createContext(null);
 export const useStaff = () => useContext(StaffContext);
@@ -36,7 +37,7 @@ export function addDays(date, count) {
   ).toISOString().slice(0, 10);
 }
 
-export function useResource(path) {
+export function useResource(path, {allPages=false} = {}) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState({
     path: null, loading: Boolean(path), data: null, error: null
@@ -52,7 +53,7 @@ export function useResource(path) {
     });
 
     if (path) {
-      api(path, { signal: controller.signal })
+      (allPages ? loadRequestPages(path,api,{signal:controller.signal}) : api(path, { signal: controller.signal }))
         .then(data => {
           if (!controller.signal.aborted) {
             setState({ path, loading: false, data, error: null });
@@ -66,7 +67,7 @@ export function useResource(path) {
     }
 
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, allPages]);
 
   return {
     ...(state.path === path ? state : {
@@ -135,7 +136,8 @@ export function Confirm({
       {({close})=><form onSubmit={async event => {
         event.preventDefault();
         if (sending.current) return;
-        const form = new FormData(event.currentTarget);
+        const formElement = event.currentTarget;
+        const form = new FormData(formElement);
         sending.current = true;
         setBusy(true);
         setError(null);
@@ -146,6 +148,7 @@ export function Confirm({
         } catch (failure) {
           setError(failure);
         } finally {
+          formElement.querySelectorAll('[data-staff-password]').forEach(input=>{input.value="";});
           sending.current = false;
           setBusy(false);
         }
@@ -203,7 +206,7 @@ export function PairSelect({ pairs, value, onChange, label = "Location / provide
   );
 }
 
-export function AppointmentTable({ items, zone }) {
+export function AppointmentTable({ items, zone, onActionSaved }) {
   const { basePath } = useStaff();
   if (!items.length) return <div className="staff-empty"><strong>No appointments match these filters.</strong><p>Try resetting the filters or choosing a different status.</p></div>;
   return <div className="staff-table staff-patient-table" tabIndex={0} aria-label="Patient appointments; scroll horizontally if necessary">
@@ -214,10 +217,29 @@ export function AppointmentTable({ items, zone }) {
         <td role="cell" data-label="Appointment"><strong>{dateTime(item.startsAt,zone)}</strong><span className="staff-patient-contact">Until {new Intl.DateTimeFormat("en-US",{timeZone:zone,hour:"numeric",minute:"2-digit"}).format(new Date(item.endsAt))} · {Math.round((new Date(item.endsAt)-new Date(item.startsAt))/60000)} minutes</span></td>
         <td role="cell" data-label="Visit details"><p className="staff-visit-reason">{item.patient?.reason || "Reason not recorded"}</p><span className="staff-patient-contact">Reference: {item.reference.slice(0,8)}</span></td>
         <td role="cell" data-label="Status"><span className={"staff-status staff-status--"+item.status}>{item.status.replaceAll("_"," ")}</span></td>
-        <td role="cell" data-label="Action"><Link className="staff-open-request" to={recordUrl(item.reference,basePath)}>View request →</Link></td>
+        <td role="cell" data-label="Action"><div className="staff-appointment-actions">{onActionSaved&&<AppointmentQuickActions item={item} zone={zone} saved={onActionSaved}/>}<Link className="staff-open-request" to={recordUrl(item.reference,basePath)}>View request →</Link></div></td>
       </tr>)}</tbody>
     </table>
   </div>;
+}
+
+export function AppointmentQuickActions({item,zone,saved}) {
+ const {can}=useStaff();
+ const [action,setAction]=useState(null);
+ const now=Date.now(),future=Date.parse(item.startsAt)>now;
+ const decide=can("decide",item.locationId,item.providerId),outcome=can("outcome",item.locationId,item.providerId);
+ const actions=[];
+ if(item.status==="pending"&&decide){
+  actions.push(["approve","Approve","This confirms the appointment and sends the patient an approval email. If this is a replacement request, its original appointment is cancelled at the same time.",!future]);
+  actions.push(["decline","Decline","The doctor cannot accommodate this requested time. This releases its reservation and emails the patient to choose another available slot. A declined replacement leaves its original appointment unchanged."]);
+ }
+ if(item.status==="approved"&&outcome){
+  actions.push(["completed","Mark completed","Record that this visit was completed. The patient portal and email notification will reflect the update.",Date.parse(item.endsAt)>now]);
+ }
+ if(item.status==="approved"&&decide)actions.push(["cancel","Cancel","Cancel this reservation and any pending replacement attached to it. The patient receives a cancellation notification.",!future]);
+ const labels={declined:"Request declined",expired:"Request expired",cancelled:"Appointment cancelled",completed:"Visit completed",no_show:"Attendance recorded",manual_review:"Administrator review required"};
+ return <>{actions.map(([kind,label,description,unavailable])=><button type="button" key={kind} className={["decline","cancel"].includes(kind)?"staff-button--danger":"staff-button--success"} disabled={!Number.isInteger(item.version)||unavailable} title={unavailable?(kind==="completed"?"Available after the scheduled appointment ends.":"This action is only available before the appointment starts."):undefined} onClick={()=>setAction({kind,label,description})}>{label}</button>)}{labels[item.status]&&<span className="staff-appointment-action-note">{labels[item.status]}</span>}
+ {action&&<Confirm title={action.label} onCancel={()=>setAction(null)} reload={()=>saved({message:"Appointment list refreshed."})} onConfirm={async()=>{const result=await post(`/requests/${item.reference}/action`,{action:action.kind,expectedVersion:item.version});saved(result);}}><p><strong>{item.patient?.name||"Patient"}</strong> · {dateTime(item.startsAt,zone)}</p><p>{action.description}</p></Confirm>}</>;
 }
 
 export function Value({ value }) {

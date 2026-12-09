@@ -9,3 +9,4 @@ coverage/
 server/.env.staff
 # Synthetic local data and test credentials
 local-test-data/
+.vercel/

@@ -64,7 +64,8 @@ export const config = {
     password: required("DB_PASSWORD"),
     connectionLimit: integer("DB_POOL_SIZE", 1, 100),
     tls: boolean("DB_TLS"),
-    caFile: process.env.DB_CA_FILE?.trim() || ""
+    caFile: process.env.DB_CA_FILE?.trim() || "",
+    ca: process.env.DB_CA_PEM?.trim() || ""
   },
 
   dataKey: key("DATA_ENCRYPTION_KEY"),

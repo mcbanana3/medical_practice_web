@@ -1,0 +1,9 @@
+.git
+server
+local-test-data
+.local-staff-backup-*
+.review-approval-backup-*
+**/*.log
+**/.env*
+node_modules
+.prerender

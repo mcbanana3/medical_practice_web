@@ -43,7 +43,12 @@ test('submitted review stays private until admin approval; consent checks and wi
  const checks={authenticityConfirmed:true,permissionConfirmed:true,privacyChecked:true,neutralModerationConfirmed:true};
  assert.equal((await call('/moderation/reviews/'+row.id+'/action',{action:'approve',expectedVersion:1,...checks})).status,200);
  const published=(await call('/reviews')).data.items.find(r=>r.id===row.id);assert.equal(published.rating,4);assert.ok(published.createdAt);
- await call('/reviews/withdraw',{code:result.data.withdrawalCode,captchaToken:'test'});
+ for(const reason of [undefined,'','  '])assert.equal((await call('/reviews/withdraw',{code:result.data.withdrawalCode,reason,captchaToken:'test'})).status,400);
+ const withdrawal=await call('/reviews/withdraw',{code:result.data.withdrawalCode,reason:'Synthetic review withdrawal request',captchaToken:'test'});assert.equal(withdrawal.status,200);
+ const [withdrawn]=await query('SELECT internal_note_enc FROM public_review_submissions WHERE id=?',[row.id]);
+ assert.ok(withdrawn.internal_note_enc);assert.ok(!withdrawn.internal_note_enc.includes('Synthetic review withdrawal request'));
+ const privateView=await call('/moderation/reviews?status=withdrawn');assert.equal(privateView.data.items.find(item=>item.id===row.id).withdrawalReason,'Synthetic review withdrawal request');
+ assert.equal((await call('/reviews/withdraw',{code:result.data.withdrawalCode,reason:'Synthetic repeat',captchaToken:'test'})).status,200);
  assert.ok(!(await call('/reviews')).data.items.some(r=>r.id===row.id));
 });
 test('sorting orders the full published feed and rejects unknown sort expressions',async()=>{

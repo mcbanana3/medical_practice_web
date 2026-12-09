@@ -27,7 +27,7 @@ export function mountAdmin({ add, need, scopeSQL }) {
 
   add("get", "/directory", async (req, ctx, c) => {
     need(ctx, "access");
-    const q = z.object({offset:z.coerce.number().int().min(0).max(100000).default(0), q:z.string().trim().max(254).optional(),status:z.enum(["approved","unapproved"]).optional()}).strict().parse(req.query);
+    const q = z.object({offset:z.coerce.number().int().min(0).max(100000).default(0), q:z.string().trim().max(254).optional(),status:z.enum(["approved","unapproved","blacklisted"]).optional()}).strict().parse(req.query);
     const term = (q.q || "").toLowerCase();
     const byReference = /^[a-f0-9]{32}$/.test(term);
     const byEmail = z.string().email().safeParse(term).success;
@@ -35,19 +35,21 @@ export function mountAdmin({ add, need, scopeSQL }) {
     const condition = byReference ? "WHERE id=?" : byEmail ? "WHERE email_hash=?" : "";
     const params = byReference ? [term] : byEmail ? [digest("patient-email:" + term)] : [];
     if(q.status){
-      const restrictions=await query("SELECT patient_id,email_hash,phone_hash FROM patient_restrictions WHERE active=1",[],c);
+      const restrictions=await query("SELECT id,version,patient_id,email_hash,phone_hash FROM patient_restrictions WHERE active=1",[],c);
       const ids=new Set(restrictions.map(r=>r.patient_id)),emails=new Set(restrictions.map(r=>r.email_hash).filter(Boolean)),phones=new Set(restrictions.map(r=>r.phone_hash).filter(Boolean));
       const items=[];let scanned=0,matched=0,more=false;
-      const where=condition?condition+" AND approval_status=?":"WHERE approval_status=?";
+      const where=q.status==="blacklisted"?condition:condition?condition+" AND approval_status=?":"WHERE approval_status=?";
       scan:for(;;){
-        const rows=await query(`SELECT id,profile_enc,created_at,email_verified_at,disabled_at,approval_status,approval_version,(SELECT details_enc FROM patient_details WHERE patient_id=patient_accounts.id) AS contact_details FROM patient_accounts ${where} ORDER BY created_at DESC,id LIMIT 250 OFFSET ?`,[...params,q.status,scanned],c);
+        const rows=await query(`SELECT id,profile_enc,created_at,email_verified_at,disabled_at,approval_status,approval_version,(SELECT details_enc FROM patient_details WHERE patient_id=patient_accounts.id) AS contact_details FROM patient_accounts ${where} ORDER BY created_at DESC,id LIMIT 250 OFFSET ?`,[...params,...(q.status==="blacklisted"?[]:[q.status]),scanned],c);
         for(const row of rows){
           const profile=decrypt(row.profile_enc),phone=row.contact_details?decrypt(row.contact_details).phone:"";
           if(!paged&&![row.id,profile.displayName,profile.email].some(value=>String(value||"").toLowerCase().includes(term)))continue;
-          if(ids.has(row.id)||emails.has(restrictionEmail(profile.email))||phones.has(restrictionPhone(phone)))continue;
+          const listed=ids.has(row.id)||emails.has(restrictionEmail(profile.email))||phones.has(restrictionPhone(phone));
+          if(q.status==="blacklisted"?!listed:listed)continue;
+          const restriction=listed?restrictions.find(r=>r.patient_id===row.id||(r.email_hash&&r.email_hash===restrictionEmail(profile.email))||(r.phone_hash&&r.phone_hash===restrictionPhone(phone))):null;
           if(matched++<q.offset)continue;
           if(items.length===50){more=true;break scan;}
-          items.push({reference:row.id,displayName:profile.displayName||"",email:profile.email,verified:Boolean(row.email_verified_at),disabled:Boolean(row.disabled_at),createdAt:row.created_at,approvalStatus:row.approval_status,profileStatus:row.approval_status,profileVersion:row.approval_version});
+          items.push({reference:row.id,displayName:profile.displayName||"",email:profile.email,verified:Boolean(row.email_verified_at),disabled:Boolean(row.disabled_at),createdAt:row.created_at,approvalStatus:row.approval_status,profileStatus:listed?"blacklisted":row.approval_status,profileVersion:row.approval_version,restrictionId:restriction?.id||null,restrictionVersion:restriction?.version||null});
         }
         if(rows.length<250)break;scanned+=250;
       }
@@ -67,7 +69,7 @@ export function mountAdmin({ add, need, scopeSQL }) {
     const start = paged ? 0 : q.offset;
     const items=await Promise.all(matches.slice(start,start+50).map(async({contactPhone,...item})=>{
       const restriction=await restrictionMatch(c,{patientId:item.reference,email:item.email,phone:contactPhone});
-      return {...item,profileStatus:restriction?"blacklisted":item.approvalStatus};
+      return {...item,profileStatus:restriction?"blacklisted":item.approvalStatus,restrictionId:restriction?.id||null,restrictionVersion:restriction?.version||null};
     }));
     return {items, nextOffset:matches.length>start+50?q.offset+50:null, truncated:!paged && rows.length>10000};
   });
@@ -89,23 +91,10 @@ export function mountAdmin({ add, need, scopeSQL }) {
     return counts;
   });
 
-  add("post","/patients/:id/approval",async(req,ctx,c)=>{
+  add("post","/patients/:id/approval",async(req,ctx)=>{
     need(ctx,"access");
-    const patientId=z.string().regex(/^[a-f0-9]{32}$/).parse(req.params.id);
-    const body=z.object({approvalStatus:z.enum(["approved","unapproved"]),expectedVersion:z.number().int().positive()}).strict().parse(req.body);
-    // Match the booking/restriction lock order before locking the account.
-    await query("SELECT id FROM providers ORDER BY id FOR UPDATE",[],c);
-    const [patient]=await query("SELECT profile_enc,approval_status,approval_version FROM patient_accounts WHERE id=? FOR UPDATE",[patientId],c);
-    if(!patient)throw new SafeError(404,"PATIENT_UNAVAILABLE","This patient profile is unavailable.");
-    if(Number(patient.approval_version)!==body.expectedVersion)throw new SafeError(409,"PROFILE_CHANGED","This profile changed. Reload and review it again.");
-    if(body.approvalStatus!=="approved")throw new SafeError(409,"APPROVAL_PERMANENT","Profiles can be approved but cannot be changed back to unapproved.");
-    const [details]=await query("SELECT details_enc FROM patient_details WHERE patient_id=?",[patientId],c);
-    if(await restrictionMatch(c,{patientId,email:decrypt(patient.profile_enc).email,phone:details?decrypt(details.details_enc).phone:""}))throw new SafeError(409,"PROFILE_BLACKLISTED","Remove the active blacklist entry before changing profile approval.");
-    if(patient.approval_status==="approved")return {message:"This profile is already approved."};
-    await query("UPDATE patient_accounts SET approval_status=?,approval_version=approval_version+1 WHERE id=?",[body.approvalStatus,patientId],c);
-    const auditGrant=ctx.grants.find(g=>g.role==="administrator");
-    await audit(c,null,ctx.subject,"patient.profile.approval_changed",{locationId:Number(auditGrant.locationId),providerId:Number(auditGrant.providerId),patientReference:patientId,approvalStatus:body.approvalStatus});
-    return {message:"Profile marked approved. Normal booking remains enabled."};
+    z.string().regex(/^[a-f0-9]{32}$/).parse(req.params.id);
+    throw new SafeError(409,"MANUAL_APPROVAL_DISABLED","Patient profile approval cannot be changed manually. Use Change to approved only for a blacklisted patient.");
   });
 
   add("get", "/practice", async (req, ctx, c) => {

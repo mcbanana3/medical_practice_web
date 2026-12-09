@@ -215,7 +215,7 @@ export function LocalAccount() {
   const [codes, setCodes] = useState([]);
 
   return (
-    <section>
+    <section className="staff-account-settings">
       <Resource state={state}>{data => (
         <div className="staff-panel">
           <h2>Local staff profile</h2>
@@ -297,7 +297,7 @@ export function LocalAccess() {
         <legend>Account access</legend>
         {["scheduler", "administrator"].map(role => (
           <label className="staff-check" key={role}>
-            <input type="checkbox" disabled={doctor || role === "administrator" && state.data?.adminSlotsAvailable === 0 && !value.includes(role)} checked={value.includes(role)}
+            <input type="checkbox" disabled={doctor} checked={value.includes(role)}
               onChange={event => update(current => event.target.checked
                 ? [role] : [])} />
             <span>{role === "administrator" ? "Admin — full practice access" : "Staff — appointments and reviews"}</span>
@@ -312,18 +312,15 @@ export function LocalAccess() {
   }
 
   return (
-    <section>
+    <section className="team-access-page">
       <p className="staff-eyebrow">Explicit staff access</p>
       <h1>Staff accounts</h1>
-      {state.data && <p className="staff-help">Administrator positions: {state.data.adminCount} / {state.data.adminLimit}. Pending invitations count toward the two-account limit. The doctor retains admin access.</p>}
+      {state.data && <p className="staff-help">Administrator accounts: {state.data.adminCount}. You can invite additional administrators. The doctor retains admin access.</p>}
       <p>
         Accounts use local passwords. Disable access instead of deleting audit history.
         Admins have full practice access, including patient-reported medical information. Staff can manage appointments and reviews.
       </p>
-      <p>
-        <Link to={basePath + "/account"}>Confirm your password in Account</Link>
-        {" "}before sensitive changes.
-      </p>
+      <p className="staff-help">Confirm sensitive actions with your own password directly in the action window.</p>
       <p role="status">{message}</p>
 
       <form className="staff-actions" onSubmit={event => {
@@ -347,24 +344,20 @@ export function LocalAccess() {
       <Resource state={state}>{data => (
         <>
           {!data.items.length && <p>No accounts are visible within your access scope.</p>}
-          {data.items.map(item => (
-            <article className="staff-panel" key={item.subject}>
-              <h2>{item.displayName}</h2>
-              <p>{item.email}</p>
-              <p>
-                {item.enabled ? "Enabled" : "Disabled"}
-                {" · "}{item.pending ? "Password setup pending" : "Password configured"}
-                {item.isDoctor ? " · Doctor designation" : ""}
-              </p>
-              <p className="staff-help">{item.isDoctor ? "Doctor administrator" : item.grants.some(g=>g.role==="administrator") ? "Administrator" : "Staff"}</p>
+          <div className="team-account-grid">{data.items.map(item => (
+            <article className="staff-panel team-account-card" key={item.subject}>
+              <header className="team-account-heading"><h2>{item.displayName}</h2><span className={"team-account-status "+(item.enabled?"team-account-status--enabled":"team-account-status--disabled")}>{item.enabled?"Enabled":"Disabled"}</span></header>
+              <p className="team-account-email">{item.email}</p>
+              <p className="team-account-role">{item.isDoctor ? "Doctor administrator" : item.grants.some(g=>g.role==="administrator") ? "Administrator" : "Staff"}</p>
+              <p className="team-account-setup">{item.pending?"Password setup pending":"Password configured"}</p>
               <div className="staff-actions">
-                <button type="button" disabled={!item.manageable || item.isDoctor || !item.enabled} title={item.isDoctor?"The doctor administrator cannot be disabled.":undefined} onClick={() => review("/access/disable", {subject:item.subject}, "Disable staff access")}>{item.enabled ? "Disable" : "Disabled"}</button>
+                <button type="button" className={item.enabled?"staff-button--danger":"team-enable-button"} disabled={!item.manageable || item.isDoctor&&item.enabled} title={item.isDoctor&&item.enabled?"The doctor administrator cannot be disabled.":undefined} onClick={() => review("/access/"+(item.enabled?"disable":"enable"), {subject:item.subject}, item.enabled?"Disable staff access":"Enable staff access")}>{item.enabled ? "Disable" : "Enable"}</button>
               </div>
               {!item.manageable && (
                 <p className="staff-help">This account also has resource ownership outside your management scope.</p>
               )}
             </article>
-          ))}
+          ))}</div>
           <nav className="staff-actions" aria-label="Staff account pages"><button type="button" disabled={offset===0} onClick={()=>setOffset(value=>Math.max(0,value-200))}>Previous</button><span>Page {Math.floor(offset/200)+1}</span><button type="button" disabled={data.nextOffset==null} onClick={()=>setOffset(data.nextOffset)}>Next</button></nav>
         </>
       )}</Resource>
@@ -396,7 +389,11 @@ export function LocalAccess() {
           acknowledgement="I reviewed the selected identity, permissions, and account impact."
           reload={state.reload}
           onCancel={() => setPending(null)}
-          onConfirm={async () => {
+          onConfirm={async form => {
+            const currentPassword=String(form.get("currentPassword")||"");
+            form.delete("currentPassword");
+            // Verify identity before attempting the action; the server still enforces fresh auth.
+            await post("/auth/reauth",{currentPassword});
             const result = await post(pending.path, {
               ...pending.body, impactConfirmed: true
             });
@@ -415,6 +412,7 @@ export function LocalAccess() {
             Name: pending.body.displayName,
             Roles: pending.body.roles
           }} />
+          <div className="team-action-password"><Password current name="currentPassword" label="Your administrator password"/><p className="staff-help">Use your own password to authorize this action. It is not the staff member’s password.</p></div>
           <p>Account access and notification changes are committed together. Email is delivered afterward.</p>
         </Confirm>
       )}

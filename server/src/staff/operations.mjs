@@ -51,7 +51,7 @@ function future(row, now) {
 }
 
 const columns = `
-  r.id AS reference,r.contact_enc,r.status,r.starts_at AS startsAt,
+  r.id AS reference,r.version,r.contact_enc,r.status,r.starts_at AS startsAt,
   r.ends_at AS endsAt,r.location_id AS locationId,
   r.provider_id AS providerId,l.name AS location,
   p.name AS provider,t.name AS appointmentType`;

@@ -1,5 +1,6 @@
 import ActionDialog from "../components/ActionDialog.jsx";
 import BookingCalendar from "./BookingCalendar.jsx";
+import {WorkspacePageHeader} from "./WorkspaceShell.jsx";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { post, params } from "./client.js";
@@ -22,7 +23,7 @@ export function Queue({ calendar = false }) {
   const initial = {
     from: calendar ? today : search.get("from") || "",
     to: calendar ? addDays(today, 6) : search.get("to") || "",
-    status: calendar ? "pending,approved" : search.get("status") || "pending",
+    status: calendar ? "approved" : search.get("status") || "pending",
     upcoming: !calendar && search.get("upcoming") === "1" ? "1" : "",
     locationId: "", providerId: "", q: ""
   };
@@ -31,10 +32,11 @@ export function Queue({ calendar = false }) {
   const [filters, setFilters] = useState(initial);
   const [offsets, setOffsets] = useState([0]);
   const [error, setError] = useState(null);
+  const [actionMessage,setActionMessage]=useState("");
 
   const state = useResource("/requests?" + params({
-    ...filters, offset: offsets.at(-1)
-  }));
+    ...filters, ...(calendar ? {status:"approved"} : {}), offset: offsets.at(-1)
+  }), {allPages:calendar});
 
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export function Queue({ calendar = false }) {
 
   function apply(next) {
     const value = calendar
-      ? { ...next, to: addDays(next.from, 6) }
+      ? { ...next, status:"approved", from:next.from || today, to:next.to || addDays(today,6) }
       : { ...next };
 
     if (JSON.stringify(value) === JSON.stringify(filters)) {
@@ -60,21 +62,13 @@ export function Queue({ calendar = false }) {
     setDraft(current => ({
       ...current,
       [key]: value,
-      ...(key === "locationId" ? { providerId: "" } : {}),
-      ...(calendar && key === "from"
-        ? { to: value ? addDays(value, 6) : "" }
-        : {})
+      ...(key === "locationId" ? { providerId: "" } : {})
     }));
   }
 
   return (
-    <section className="staff-queue">
-      <p className="staff-eyebrow">Scheduling workspace</p>
-      <h1>{calendar ? "Week calendar" : "Appointment request queue"}</h1>
-      <p>
-        Clinic time zone: <strong>{zone}</strong>.
-        {calendar ? "Plan the week ahead." : "All dates are shown by default, including older pending requests."}
-      </p>
+    <section className={`staff-queue${calendar ? " staff-calendar-page" : ""}`}>
+      <WorkspacePageHeader title={calendar ? "Appointment calendar" : "Appointment request queue"} eyebrow="Scheduling workspace" icon={calendar?"calendar":"appointments"} description={calendar ? "Only approved appointments are shown. Choose a custom date range of up to 93 days. The default is today and the following six days." : "Every request, thoughtfully managed. Review patient details, confirm appointments, and keep the day running smoothly."}><span className="workspace-page-note">Clinic time · {zone}{!calendar&&" · All dates shown by default"}</span></WorkspacePageHeader>
 
       <form className="staff-grid staff-queue-filters" onSubmit={event => {
         event.preventDefault();
@@ -88,24 +82,28 @@ export function Queue({ calendar = false }) {
           ));
           return;
         }
-        if (!calendar && Boolean(draft.from) !== Boolean(draft.to)) {
-          setError(new Error("Choose both dates or clear both to show all requests."));
+        if (Boolean(draft.from) !== Boolean(draft.to)) {
+          setError(new Error(calendar ? "Choose both dates or clear both to return to the default seven-day range." : "Choose both dates or clear both to show all requests."));
+          return;
+        }
+        if (draft.from && (draft.to < draft.from || (Date.parse(draft.to)-Date.parse(draft.from))/86400000 > 92)) {
+          setError(new Error("Choose an end date on or after the start date, within 93 inclusive days."));
           return;
         }
         apply(draft);
       }}>
         <label>
-          {calendar ? "Week beginning" : "From"}
-          <input type="date" required={calendar || Boolean(draft.to)} value={draft.from}
+          From
+          <input type="date" required={Boolean(draft.to)} value={draft.from}
             onChange={e => change("from", e.target.value)} />
         </label>
         <label>
           Through
-          <input type="date" required={calendar || Boolean(draft.from)} min={draft.from}
-            readOnly={calendar} value={draft.to}
+          <input type="date" required={Boolean(draft.from)} min={draft.from} max={draft.from ? addDays(draft.from,92) : undefined}
+            value={draft.to}
             onChange={e => change("to", e.target.value)} />
         </label>
-        <label>
+        {!calendar && <label>
           Status
           <select value={draft.status}
             onChange={e => change("status", e.target.value)}>
@@ -119,14 +117,14 @@ export function Queue({ calendar = false }) {
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <label>
           Exact reference / patient email
           <input type="search" autoComplete="off" maxLength={254}
             value={draft.q}
             onChange={e => change("q", e.target.value.trim())} />
         </label>
-        <div className="staff-filter-buttons"><button>Apply filters</button><button type="button" onClick={()=>apply({from:calendar?today:"",to:calendar?addDays(today,6):"",status:calendar?"pending,approved":"pending",upcoming:"",locationId:"",providerId:"",q:""})}>Reset filters</button><button type="button" onClick={state.reload}>Refresh</button></div>
+        <div className="staff-filter-buttons"><button>Apply filters</button><button type="button" onClick={()=>apply({from:calendar?today:"",to:calendar?addDays(today,6):"",status:calendar?"approved":"pending",upcoming:"",locationId:"",providerId:"",q:""})}>Reset filters</button><button type="button" onClick={state.reload}>Refresh</button></div>
       </form>
 
       <Problem error={error} />
@@ -139,9 +137,9 @@ export function Queue({ calendar = false }) {
       <Resource state={state}>{data => (
         <>
           <p className="staff-help">
-            {data.total} matching {data.total === 1 ? "appointment" : "appointments"} · {filters.from ? "Selected date range" : filters.upcoming ? "Upcoming only" : "All dates"}. Status counts below use the same date and search filters.
+            {data.total} matching {calendar ? "approved " : ""}{data.total === 1 ? "appointment" : "appointments"} · {filters.from ? "Selected date range" : filters.upcoming ? "Upcoming only" : "All dates"}.{!calendar && " Status counts below use the same date and search filters."}
           </p>
-          <div className="staff-counts">
+          {!calendar && <div className="staff-counts">
             {Object.entries(data.counts).map(([status, count]) => (
               <button key={status} aria-pressed={filters.status === status}
                 onClick={() => apply({ ...filters, status })}>
@@ -149,53 +147,18 @@ export function Queue({ calendar = false }) {
                 <strong>{count}</strong>
               </button>
             ))}
-          </div>
+          </div>}
 
           {calendar && (
             <>
-              <div className="staff-actions">
-                <button onClick={() => apply({
-                  ...filters, from: addDays(filters.from, -7)
-                })}>Previous week</button>
-                <button onClick={() => apply({
-                  ...filters, from: addDays(filters.from, 7)
-                })}>Next week</button>
-              </div>
-              <p className="staff-help">
-                Calendar and list show the same result page.
-                Use pagination when more records exist.
-              </p>
-              <div className="staff-calendar">
-                {Array.from({ length: 7 }, (_, n) =>
-                  addDays(filters.from, n)
-                ).map(day => {
-                  const items = data.items.filter(item =>
-                    clinicDate(item.startsAt, zone) === day
-                  );
-                  return (
-                    <section key={day} aria-label={day}>
-                      <h2>{day}</h2>
-                      {!items.length && <p>No matches on this page.</p>}
-                      {items.map(item => (
-                        <Link className="staff-calendar-item"
-                          key={item.reference}
-                          to={recordUrl(item.reference, basePath)}>
-                          <strong>{dateTime(item.startsAt, zone)}</strong>
-                          <span>{item.status.replaceAll("_", " ")}</span>
-                          <strong>{item.patient?.name || "Patient"}</strong>
-                          <span>{item.patient?.phone || item.patient?.email}</span>
-                        </Link>
-                      ))}
-                    </section>
-                  );
-                })}
-              </div>
-              <h2>Patient appointments</h2>
+              <AppointmentCalendar key={`${filters.from}:${filters.to}:${filters.q}`} items={data.items} from={filters.from} to={filters.to} zone={zone} basePath={basePath}/>
+              <h2>Approved patient appointments</h2>
             </>
           )}
 
-          <AppointmentTable items={data.items} zone={zone} />
-          <div className="staff-actions">
+          <p role="status" className="staff-queue-action-message">{actionMessage}</p>
+          <AppointmentTable items={calendar ? data.items.filter(item=>item.status === "approved") : data.items} zone={zone} onActionSaved={result=>{setActionMessage(result.message||"Appointment updated.");state.reload();}} />
+          {!calendar && <div className="staff-actions">
             <button disabled={offsets.length === 1}
               onClick={() => setOffsets(value => value.slice(0, -1))}>
               Previous page
@@ -207,27 +170,41 @@ export function Queue({ calendar = false }) {
               ])}>
               Next page
             </button>
-          </div>
+          </div>}
         </>
       )}</Resource>
     </section>
   );
 }
 
+export function AppointmentCalendar({items,from,to,zone,basePath}) {
+ const days=Array.from({length:(Date.parse(to)-Date.parse(from))/86400000+1},(_,n)=>addDays(from,n));
+ return <div className="staff-calendar-board">
+  <div className="staff-calendar-board-heading"><div><h2>Doctor’s schedule</h2><p>{from} – {to}</p></div><span className="staff-status staff-status--approved">Approved only</span></div>
+  <div className="staff-calendar-track" role="region" aria-label="Approved appointment calendar, scroll horizontally to see more dates" tabIndex={0}>
+   {days.map(day=>{
+    const appointments=items.filter(item=>item.status==="approved"&&clinicDate(item.startsAt,zone)===day);
+    const date=new Date(day+"T12:00:00Z");
+    return <section className="staff-calendar-day" key={day} aria-label={day}>
+     <header><div><span>{new Intl.DateTimeFormat("en-US",{weekday:"short",timeZone:"UTC"}).format(date)}</span><h3>{new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(date)}</h3></div><span className="staff-calendar-day-count">{appointments.length}</span></header>
+     {!appointments.length&&<p className="staff-calendar-empty">No approved appointments</p>}
+     {appointments.map(item=><Link className="staff-calendar-booking" key={item.reference} to={recordUrl(item.reference,basePath)}><time>{new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:zone}).format(new Date(item.startsAt))} – {new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:zone}).format(new Date(item.endsAt))}</time><strong>{item.patient?.name||"Patient"}</strong><span>{item.patient?.phone||item.patient?.email}</span><small>View request →</small></Link>)}
+    </section>;
+   })}
+  </div>
+ </div>;
+}
+
 export function Availability() {
- return <><BookingCalendar/><details className="staff-panel doctor-advanced-hours"><summary>Change your regular weekly hours or special opening hours</summary><AdvancedAvailability/></details></>;
+ return <><BookingCalendar/><details className="staff-panel doctor-advanced-hours"><summary>Change your regular weekly hours</summary><AdvancedAvailability/></details></>;
 }
 
 function AdvancedAvailability() {
   const { options, pairsFor, basePath } = useStaff();
   const pairs = pairsFor("availability");
   const [pair, setPair] = useState(pairs[0] ? pairKey(pairs[0]) : "");
-  const [from, setFrom] = useState(options.minDate);
-  const [to, setTo] = useState(
-    addDays(options.minDate, 29) < options.maxDate
-      ? addDays(options.minDate, 29)
-      : options.maxDate
-  );
+  const from = options.minDate;
+  const to = addDays(options.minDate,29)<options.maxDate?addDays(options.minDate,29):options.maxDate;
   const [message, setMessage] = useState("");
 
   const selected = pairs.find(p => pairKey(p) === pair);
@@ -243,24 +220,13 @@ function AdvancedAvailability() {
   return (
     <section>
       <p className="staff-eyebrow">Scheduling controls</p>
-      <h1>Availability and closures</h1>
+      <h2>Regular weekly hours</h2>
       <p>
-        Weekly changes apply immediately. The date range controls
-        date-specific overrides.  Existing appointments are never automatically
-        cancelled or moved.
+        Update the hours you usually see patients. Use the calendar above for individual days and appointment times. Existing appointments are never automatically cancelled or moved.
       </p>
       <div className="staff-grid">
         {pairs.length > 1 && <PairSelect pairs={pairs} value={pair} onChange={setPair} />}
-        <label>
-          Show special dates from
-          <input type="date" required min={options.minDate}
-            value={from} onChange={e => setFrom(e.target.value)} />
-        </label>
-        <label>
-          Through
-          <input type="date" required min={from}
-            value={to} onChange={e => setTo(e.target.value)} />
-        </label>
+
       </div>
       {!scope && <p role="alert">Choose a valid date range.</p>}
       <p role="status">{message}</p>
@@ -401,35 +367,6 @@ function AvailabilityEditor({ data, scope, reload, saved }) {
           </button>
         </fieldset>
 
-        <fieldset disabled={busy}>
-          <legend>Closed days and special hours</legend>
-          <p className="staff-help">
-            Add a date when you are closed, or uncheck Closed to use different hours. Changes here apply only between {scope.from} and {scope.to}.
-          </p>
-          {exceptions.map((row, index) => (
-            <div className="staff-edit-row" key={index}>
-              <label>
-                Date
-                <input type="date" required
-                  min={scope.from} max={scope.to} value={row.date}
-                  onChange={e => edit("exceptions", index, {
-                    date: e.target.value
-                  })} />
-              </label>
-              <label className="staff-check">
-                <input type="checkbox" checked={Boolean(row.closed)}
-                  onChange={e => edit("exceptions", index, {
-                    closed: e.target.checked
-                  })} />
-                Closed
-              </label>
-              {timeFields("exceptions", row, index)}
-            </div>
-          ))}
-          <button type="button" onClick={() => add("exceptions")}>
-            Add a closed day or special hours
-          </button>
-        </fieldset>
 
         <button disabled={busy}>
           {busy ? "Preparing preview…" : "Preview changes"}

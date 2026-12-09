@@ -262,6 +262,7 @@ export function createPublicReviewsRouter({
     async (req, res) => {
       const body = z.object({
         code: hex,
+        reason: z.string().trim().min(3).max(1000).refine(value=>!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)),
         captchaToken: z.string().min(1).max(4096)
       }).strict().parse(req.body);
       await captchaVerifier(body.captchaToken);
@@ -275,8 +276,8 @@ export function createPublicReviewsRouter({
         await query(
           `UPDATE public_review_submissions
            SET status='withdrawn',public_json=NULL,
-             version=version+1,updated_at=UTC_TIMESTAMP(3)
-           WHERE id=?`, [row.id], connection
+             version=version+1,internal_note_enc=?,updated_at=UTC_TIMESTAMP(3)
+           WHERE id=?`, [encrypt({...(row.internal_note_enc?decrypt(row.internal_note_enc):{}),withdrawalReason:body.reason}),row.id], connection
         );
         await audit(connection, null, "review-owner", "review.withdrawn", {
           locationId: row.location_id, providerId: row.provider_id,
@@ -369,7 +370,8 @@ export function mountReviewModeration({ add, need, scopeSQL }) {
           publicationConsent: Boolean(row.publication_consent),
           createdAt: row.created_at.toISOString(),
           internalReason: row.internal_note_enc
-            ? decrypt(row.internal_note_enc).reason : ""
+            ? decrypt(row.internal_note_enc).reason : "",
+          withdrawalReason: row.internal_note_enc?decrypt(row.internal_note_enc).withdrawalReason||"":""
         };
       }),
       nextOffset: rows.length > 50 && input.offset < 10000

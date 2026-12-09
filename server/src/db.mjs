@@ -20,7 +20,7 @@ export const pool = mysql.createPool({
   ssl: config.db.tls
     ? {
         rejectUnauthorized: true,
-        ...(config.db.caFile
+        ...(config.db.ca ? {ca:config.db.ca} : config.db.caFile
           ? { ca: fs.readFileSync(config.db.caFile) }
           : {})
       }

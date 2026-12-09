@@ -101,13 +101,13 @@ export function renderMessage(payload, currentStatus) {
     manual_review_requested: ["Appointment request received — manual review required", "Your request was received and requires a manual review by the practice. No appointment time has been reserved. Please wait for the practice to contact you or call "+config.support+" before making plans to attend."],
     requested: ["Appointment request received", "Your request was received. It was pending staff approval at submission; this email is not an appointment confirmation."],
     approved: ["Appointment approved", "Staff approved your appointment at the time of this update."],
-    declined: ["Appointment request declined", "The practice could not approve this request. Its reserved time has been released. You may request another available time."],
+    declined: ["Please choose another appointment time", "The doctor is unable to accommodate your requested appointment time, so this request has been declined and its reservation has been released. Please choose another available slot and submit a new appointment request. Your new request will need staff approval; no replacement appointment has been booked automatically."],
     cancelled: ["Appointment cancelled", "This appointment or request was cancelled and its reserved time was released. Any pending replacement linked to an original appointment was also cancelled."],
     completed: ["Appointment marked completed", "The practice recorded this appointment as completed."],
     no_show: ["Appointment attendance updated", "The practice recorded a missed appointment. If this is incorrect, please contact the practice."],
     reschedule_requested: ["Reschedule request received", "Your requested replacement time is pending staff approval. Your original appointment remains reserved until the replacement is approved."],
     reschedule_approved: ["Reschedule approved", "Staff approved your replacement appointment. The original appointment was cancelled as part of this change."],
-    reschedule_declined: ["Reschedule request declined", "The replacement request was declined. Its time was released. Check your original appointment's current status in the portal or contact the practice."],
+    reschedule_declined: ["Please choose another replacement time", "The doctor is unable to accommodate your requested replacement time. This replacement request has been declined and its reservation has been released. Your original appointment has not been cancelled by this decline. Check its current status in the patient portal and request another available replacement time. No replacement appointment has been booked automatically."],
     reschedule_cancelled: ["Reschedule request cancelled", "The replacement request was cancelled and its time was released. Cancelling only a replacement leaves the original unchanged; cancelling the original also cancels its pending replacement."],
     reschedule_closed: ["Reschedule closed: original retained", "A replacement request was closed. Your original appointment remains active with its existing status."],
     note_added: ["An appointment update is available", "The practice added a note to your appointment. Sign in to your patient portal to read it. The note itself is not included in this email."],
@@ -116,6 +116,8 @@ export function renderMessage(payload, currentStatus) {
   };
   const [subject, message] = messages[payload.event] || ["Appointment update", "An appointment record was updated."];
   const admin = payload.recipient === "admin";
+  const rebook = !admin && payload.event === "declined";
+  const retryReplacement = !admin && payload.event === "reschedule_declined";
   return emailContent(admin && payload.event === "manual_review_requested" ? "Suspicious activity detected — blacklisted contact matched" : admin ? "Practice notification: " + subject : subject, [
     admin && payload.event === "manual_review_requested" ? "A new appointment request matched an active patient blacklist entry. This is a contact match requiring human review, not proof of wrongdoing. No slot was reserved. Open Admin → Patient blacklist to review the request." : admin ? "An appointment action was recorded. Review the authorized staff workspace for patient contact details and any required follow-up." : message,
     payload.occurredAt ? "Action recorded: " + emailTime(payload.occurredAt) : "",
@@ -128,7 +130,7 @@ export function renderMessage(payload, currentStatus) {
     currentStatus ? "Status when this email was prepared: " + currentStatus.replaceAll("_", " ") + "." : "",
     "This email records an action. Later changes may have occurred; check the current status before travelling.",
     !admin ? "Guests can call the practice for status updates. Creating an account does not automatically link a guest request." : ""
-  ], {label:admin ? (payload.event === "manual_review_requested" ? "Review flagged request" : "Open staff workspace") : "Open patient portal",url:config.origin+(admin ? (payload.event === "manual_review_requested" ? "/admin/blacklist" : "/staff") : "/portal")});
+  ], {label:admin ? (payload.event === "manual_review_requested" ? "Review flagged request" : "Open staff workspace") : rebook ? "Choose another appointment time" : retryReplacement ? "Request another replacement time" : "Open patient portal",url:config.origin+(admin ? (payload.event === "manual_review_requested" ? "/admin/blacklist" : "/staff") : rebook ? "/request-an-appointment" : "/portal")});
 }
 
 export async function deliverOne(transport) {

@@ -32,16 +32,47 @@ export function mountRestrictions({add,need}) {
     const raw=decrypt(row.submission_enc),link=linked.get(row.id),contact=link?decrypt(link.details_enc):null;
     if(input.rating&&raw.rating!==input.rating)continue;
     let patient=null;
-    if(link){const [account]=await query("SELECT id,profile_enc FROM patient_accounts WHERE id=? OR email_hash=? LIMIT 1",[link.patient_id||null,contact.email?digest("patient-email:"+contact.email.trim().toLowerCase()):null],c);patient=account;}
+    if(link){const [account]=await query("SELECT id,profile_enc,approval_status,email_verified_at,disabled_at FROM patient_accounts WHERE id=? OR email_hash=? LIMIT 1",[link.patient_id||null,contact.email?digest("patient-email:"+contact.email.trim().toLowerCase()):null],c);patient=account;}
     const profile=patient?decrypt(patient.profile_enc):null;
     if(term&&![raw.displayName,raw.text,contact?.email,profile?.email,profile?.displayName].some(value=>String(value||"").toLowerCase().includes(term)))continue;
     if(matched++<input.offset)continue;
     if(items.length===50){more=true;break scan;}
-    items.push({id:row.id,displayName:raw.displayName,text:raw.text,rating:raw.rating,createdAt:row.created_at.toISOString(),patientReference:patient?.id||null,patientEmail:profile?.email||contact?.email||null});
+    const restriction=patient?await restrictionMatch(c,{patientId:patient.id,email:profile.email,phone:contact?.phone}):null;
+    items.push({id:row.id,displayName:raw.displayName,text:raw.text,rating:raw.rating,createdAt:row.created_at.toISOString(),patientReference:patient?.id||null,patientEmail:profile?.email||contact?.email||null,canBlacklist:Boolean(patient&&patient.approval_status==="approved"&&patient.email_verified_at&&!patient.disabled_at&&!restriction),withdrawalReason:row.internal_note_enc?decrypt(row.internal_note_enc).withdrawalReason||"":""});
    }
    if(rows.length<250)break;scanned+=250;
   }
   return {items,nextOffset:more?input.offset+50:null,clinicTimeZone:config.zone};
+ });
+ add("post","/patients/:id/blacklist",async(req,ctx,c)=>{
+  need(ctx,"access");const patientId=ref.parse(req.params.id);
+  const body=z.object({expectedVersion:z.number().int().positive(),reviewId:ref.optional(),confirmed:z.literal(true)}).strict().parse(req.body);
+  await query("SELECT id FROM providers ORDER BY id FOR UPDATE",[],c);
+  const [patient]=await query("SELECT profile_enc,approval_status,approval_version,email_verified_at,disabled_at FROM patient_accounts WHERE id=? FOR UPDATE",[patientId],c);
+  if(!patient)fail("PATIENT_UNAVAILABLE","This patient account is unavailable.",404);
+  if(patient.approval_status!=="approved")fail("PROFILE_APPROVAL_REQUIRED","Approve this patient profile before blacklisting it.");
+  if(!patient.email_verified_at||patient.disabled_at)fail("PATIENT_UNAVAILABLE","This patient account is unavailable.");
+  if(Number(patient.approval_version)!==body.expectedVersion)fail("PROFILE_CHANGED","The patient profile changed. Reload its details before continuing.");
+  const profile=decrypt(patient.profile_enc),[details]=await query("SELECT details_enc FROM patient_details WHERE patient_id=?",[patientId],c);
+  const email=profile.email,phone=details?decrypt(details.details_enc).phone||"":"";
+  if(body.reviewId){
+   const [review]=await query("SELECT location_id,provider_id FROM public_review_submissions WHERE id=?",[body.reviewId],c);
+   if(!review)fail("REVIEW_UNAVAILABLE","This review is unavailable.",404);
+   need(ctx,"access",Number(review.location_id),Number(review.provider_id));
+   const [link]=await query("SELECT patient_id,details_enc FROM patient_restrictions WHERE review_id=?",[body.reviewId],c);
+   if(!link||(link.patient_id!==patientId&&restrictionEmail(decrypt(link.details_enc).email)!==restrictionEmail(email)))fail("GUEST_REVIEW","Guest reviews cannot be used to blacklist a patient.");
+  }
+  await requireApprovedProfiles(c,{patientId,emailHash:restrictionEmail(email),phoneHash:restrictionPhone(phone)});
+  const [existing]=await query("SELECT id,patient_id,active FROM patient_restrictions WHERE patient_id=? OR email_hash=? OR phone_hash=? LIMIT 1 FOR UPDATE",[patientId,restrictionEmail(email),restrictionPhone(phone)],c);
+  if(existing?.active)fail("ALREADY_BLACKLISTED","This patient already has an active blacklist restriction.");
+  if(existing?.patient_id&&existing.patient_id!==patientId)fail("CONTACT_CONFLICT","This contact is linked to another patient account.");
+  const id=existing?.id||newId(),reason="Administrator confirmed blacklisting after reviewing the patient details and appointment history.";
+  const contact=encrypt({displayName:profile.displayName||"Patient account",email,phone,reason});
+  if(existing)await query("UPDATE patient_restrictions SET active=1,patient_id=?,email_hash=?,phone_hash=?,details_enc=?,version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?",[patientId,restrictionEmail(email),restrictionPhone(phone),contact,id],c);
+  else await query("INSERT INTO patient_restrictions(id,patient_id,email_hash,phone_hash,details_enc,review_id,active,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,1,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",[id,patientId,restrictionEmail(email),restrictionPhone(phone),contact,body.reviewId||null,ctx.subject],c);
+  await query("UPDATE patient_accounts SET approval_version=approval_version+1 WHERE id=?",[patientId],c);
+  await audit(c,null,ctx.subject,existing?"patient.blacklist.activated":"patient.blacklist.added",{...auditScope(ctx),restrictionId:id,patientReference:patientId,reviewReference:body.reviewId||null});
+  return {id,message:"Patient blacklisted. Future requests require administrator review. Existing appointments are unchanged."};
  });
  add("get","/restrictions",async(req,ctx,c)=>{
   need(ctx,"access");
@@ -62,6 +93,9 @@ export function mountRestrictions({add,need}) {
    phone=details?decrypt(details.details_enc).phone||phone:phone;
   }
   if(body.reviewId){
+   if(!body.patientId)fail("GUEST_REVIEW","Guest reviewers cannot be blacklisted. Open a linked approved patient profile instead.");
+   const [identity]=await query("SELECT patient_id FROM patient_restrictions WHERE review_id=? AND patient_id=?",[body.reviewId,body.patientId],c);
+   if(!identity)fail("GUEST_REVIEW","This review has no verified link to the selected patient profile.");
    const [review]=await query("SELECT location_id,provider_id FROM public_review_submissions WHERE id=?",[body.reviewId],c);
    if(!review)fail("REVIEW_UNAVAILABLE","The review is unavailable.",404);
    need(ctx,"access",Number(review.location_id),Number(review.provider_id));
@@ -82,8 +116,9 @@ export function mountRestrictions({add,need}) {
   need(ctx,"access");const id=ref.parse(req.params.id);
   const body=z.object({active:z.boolean(),expectedVersion:z.number().int().positive()}).strict().parse(req.body);
   await query("SELECT id FROM providers ORDER BY id FOR UPDATE",[],c);
-  const [row]=await query("SELECT version,patient_id,email_hash,phone_hash,details_enc FROM patient_restrictions WHERE id=? FOR UPDATE",[id],c);
+  const [row]=await query("SELECT version,active,patient_id,email_hash,phone_hash,details_enc FROM patient_restrictions WHERE id=? FOR UPDATE",[id],c);
   if(!row||row.version!==body.expectedVersion)fail("RESTRICTION_CHANGED","Reload the blacklist before making this change.");
+  if(!body.active&&!row.active)fail("RESTRICTION_INACTIVE","Only an actively blacklisted patient can be changed to approved.");
   if(body.active)await requireApprovedProfiles(c,{patientId:row.patient_id,emailHash:row.email_hash,phoneHash:row.phone_hash});
   await query("UPDATE patient_restrictions SET active=?,version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?",[body.active?1:0,id],c);
   if(!body.active){

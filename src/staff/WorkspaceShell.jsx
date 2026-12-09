@@ -25,6 +25,10 @@ export function WorkspaceIcon({ name = "dashboard" }) {
   return <svg className="workspace-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.dashboard}</svg>;
 }
 
+export function WorkspacePageHeader({title,eyebrow="Practice workspace",description,icon="dashboard",children}) {
+ return <header className="workspace-page-header"><div className="workspace-page-header-copy"><p className="staff-eyebrow">{eyebrow}</p><h1>{title}</h1>{description&&<p>{description}</p>}{children}</div><div className="workspace-page-emblem" aria-hidden="true"><WorkspaceIcon name={icon}/></div></header>;
+}
+
 export default function WorkspaceShell({children,onLogout}) {
   const {session,basePath,can,options} = useStaff();
   const {pathname} = useLocation();
